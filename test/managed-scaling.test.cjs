@@ -80,7 +80,7 @@ for (const action of ['scaleOut', 'scaleIn']) {
             assert.equal(order.filter(item => item === 'capacity').length, 2);
             assert.ok(order.indexOf('terminating') < order.indexOf('send'));
             assert.deepEqual(order.slice(-2), ['send', 'shutdown']);
-            assert.equal(order.includes('object.delete'), false);
+            assert.equal(order.includes('db.object.delete'), false);
         } else {
             assert.deepEqual(inventoryWrites, []);
             assert.equal(inner[name].deployment.type, 'small');
@@ -94,7 +94,7 @@ for (const action of ['scaleOut', 'scaleIn']) {
         if (action === 'scaleIn') {
             assert.ok(order.indexOf('terminating') < order.indexOf('send'));
             assert.deepEqual(order.slice(-2), ['send', 'shutdown']);
-            assert.equal(order.includes('object.delete'), false);
+            assert.equal(order.includes('db.object.delete'), false);
         }
     });
 }
@@ -107,7 +107,7 @@ test('failed managed scale-in records failure before shutting down the target', 
 test('failed managed scale-out leaves inventory ownership in the workflow', async t => {
     const { context, order } = await setup(t, { reject: true });
     await assert.rejects(context.scaleOut([]), /transport failed/);
-    assert.equal(order.includes('object.update'), false);
+    assert.equal(order.includes('db.object.update'), false);
 });
 test('scale-out rejects malformed or failed workflow responses', async t => {
     for (const response of [null, { success: false, data: {} }, { error: ['failed'], data: {} }]) {
@@ -127,7 +127,7 @@ test('AutoScaler writes removal status to primary.status without replacing the p
     const context = vm.createContext({ server });
     vm.runInContext(source.slice(start, end), context);
     await context.setPrimaryStatus('server-1', 'terminating');
-    assert.deepEqual(writes, [{ method: 'object.update', array: 'servers', object: {
+    assert.deepEqual(writes, [{ method: 'db.object.update', array: 'servers', object: {
         _id: 'server-1', 'primary.status': 'terminating'
     }, organization_id: 'tenant', host: 'tenant.test' }]);
 });

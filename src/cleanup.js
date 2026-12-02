@@ -9,7 +9,7 @@ export async function deleteServer(server, serverId, {
     notifyManager = true
 } = {}) {
     const payload = {
-        method: 'object.delete', array: 'servers', filter: { query: serverQuery(serverId), limit: 1 },
+        method: 'db.object.delete', array: 'servers', filter: { query: serverQuery(serverId), limit: 1 },
         organization_id: server.organization_id, host: server.host
     };
     let result;
@@ -29,7 +29,7 @@ export async function deleteServer(server, serverId, {
 export async function collectTerminatingServers(server) {
     if (!server.cluster_id) throw new Error('Server inventory cleanup requires a cluster ID.');
     const response = await server.db.execute({
-        method: 'object.read', array: 'servers',
+        method: 'db.object.read', array: 'servers',
         filter: { query: { cluster_id: server.cluster_id, 'primary.status': 'terminating' }, limit: 0 },
         organization_id: server.organization_id, host: server.host
     });

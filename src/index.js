@@ -58,7 +58,7 @@ export async function loadAutoscaleConfig() {
     clusterConfig = null;
     if (server.id) {
         const response = await server.db.execute({
-            method: 'object.read',
+            method: 'db.object.read',
             array: 'servers',
             organization_id: server.organization_id,
             host: server.host,
@@ -68,7 +68,7 @@ export async function loadAutoscaleConfig() {
     }
     if (server.cluster_id) {
         const response = await server.db.execute({
-            method: 'object.read',
+            method: 'db.object.read',
             array: 'clusters',
             organization_id: server.organization_id,
             host: server.host,
@@ -119,7 +119,7 @@ export async function resolveClusterConfig(targetCluster) {
             throw new Error(`Cluster ${type} selection must contain API IDs.`);
         }
         const response = await server.db.execute({
-            method: 'object.read', array: 'apis',
+            method: 'db.object.read', array: 'apis',
             organization_id: server.organization_id, host: server.host,
             filter: { query: { type, enabled: true, ...(ids.length && { $or: ids.map(documentSelector) }) }, limit: 0 }
         });
@@ -158,7 +158,7 @@ export async function resolveClusterConfig(targetCluster) {
  */
 async function getClusterDetails(query = {}, currentSample) {
     const readResponse = await server.db.execute({
-        method: 'object.read',
+        method: 'db.object.read',
         array: 'servers',
         filter: {
             query: {
@@ -176,7 +176,7 @@ async function getClusterDetails(query = {}, currentSample) {
     const activeServers = clusterServers.filter(item => item.primary.status === 'running');
     const removingServers = clusterServers.filter(item => ['draining', 'terminating'].includes(item.primary.status));
     const pendingResponse = await server.db.execute({
-        method: 'object.read',
+        method: 'db.object.read',
         array: 'servers',
         filter: { query: { cluster_id: server.cluster_id, 'primary.status': 'provisioning' }, limit: 0 },
         organization_id: server.organization_id,
@@ -191,7 +191,7 @@ async function getClusterDetails(query = {}, currentSample) {
     const since = new Date(Date.now() - interval * 2).toISOString();
     const ids = activeServers.map(item => String(serverIdentity(item)));
     const telemetryResponse = ids.length ? await server.db.execute({
-        method: 'object.read',
+        method: 'db.object.read',
         array: 'servers_telemetry',
         filter: {
             query: { serverId: { $in: ids }, timestamp: { $gte: since } },
@@ -650,7 +650,7 @@ function checkScaleInCapacity(snapshot, candidateId, observedAfter) {
 
 async function setPrimaryStatus(serverId, status) {
     const payload = {
-        method: 'object.update',
+        method: 'db.object.update',
         array: 'servers',
         filter: { query: serverQuery(serverId), limit: 1 },
         object: {
@@ -1009,7 +1009,7 @@ async function onOrganizationPeers({ organization_id, peers } = {}) {
     if (!organization_id || organization_id === server.organization_id || !Array.isArray(peers) || peers.length) return;
     try {
         const response = await server.db.execute({
-            method: 'object.read', array: 'clusters', organization_id: server.organization_id, host: server.host,
+            method: 'db.object.read', array: 'clusters', organization_id: server.organization_id, host: server.host,
             filter: { query: { type: 'organization', managedOrganization: organization_id }, limit: 1 }
         });
         if (!response || response.success === false || response.error?.length || !Array.isArray(response.object)) {
@@ -1018,7 +1018,7 @@ async function onOrganizationPeers({ organization_id, peers } = {}) {
         const cluster = response.object[0];
         if (!cluster) return;
         const organizationResponse = await server.db.execute({
-            method: 'object.read', array: 'organizations', organization_id: server.organization_id, host: server.host,
+            method: 'db.object.read', array: 'organizations', organization_id: server.organization_id, host: server.host,
             filter: { query: { uuid: organization_id }, limit: 1 }
         });
         if (!organizationResponse || organizationResponse.success === false ||
@@ -1040,7 +1040,7 @@ function watchStartup(serverId) {
         if (server.state?.isShuttingDown) return;
         try {
             const response = await server.db.execute({
-                method: 'object.read', array: 'servers',
+                method: 'db.object.read', array: 'servers',
                 organization_id: server.organization_id, host: server.host,
                 filter: { query: serverQuery(serverId), limit: 1 }
             });

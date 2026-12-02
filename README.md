@@ -226,7 +226,7 @@ cleanup; failed records remain for investigation, and their Manager update cance
 Manager cleanup directly.
 The shared deleteServer helper removes inventory without another server-status lookup or
 cloud API request. An already-missing record is success. Managed local cleanup also sends
-object.delete servers to Manager for its platform copy; unmanaged cleanup stays local.
+db.object.delete servers to Manager for its platform copy; unmanaged cleanup stays local.
 Manager uses the same helper one minute after persisting a terminating report, deleting
 the tenant copy before the platform copy. Manager deletion receipts do not mirror back.
 
