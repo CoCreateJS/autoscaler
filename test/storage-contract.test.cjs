@@ -15,9 +15,9 @@ test('scale-out forwards the saved cluster storage and startup script to its wor
         config: { get() { assert.fail('Dispatch does not read node credentials'); } },
         determineScaleOutTarget: async () => ({ apiId: 'cloud-api', region: 'example', type: 'small', dns: [] }),
         server: { organization_id: 'tenant', host: 'tenant.test',
-            crud: { send() { assert.fail('The workflow owns inventory and storage validation'); } },
+            db: { execute() { assert.fail('The workflow owns inventory and storage validation'); } },
             api: { send() { assert.fail('Scale-out targets a workflow'); } },
-            workflow: { run: async payload => { requests.push(JSON.parse(JSON.stringify(payload))); return { data: { id: 'i-test' } }; } }
+            workflow: { execute: async payload => { requests.push(JSON.parse(JSON.stringify(payload))); return { data: { id: 'i-test' } }; } }
         }
     });
     vm.runInContext(`${extract('runWorkflow')}\n${extract('scaleOut')}`, context);

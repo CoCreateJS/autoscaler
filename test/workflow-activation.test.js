@@ -28,8 +28,8 @@ async function setup(t, { managed = false, missing = false, readError = false, l
     const server = Object.assign(new EventEmitter(), {
         id: 'node', organization_id: managed ? 'tenant' : 'platform', host: managed ? 'tenant.test' : 'platform.test', isPrimary: true,
         ...(managed && { manager: { organization_id: 'platform', send: dispatch } }),
-        workflow: { run: dispatch }, api: { send() { assert.fail('Creation uses workflow dispatch'); } },
-        crud: { async send(request) {
+        workflow: { execute: dispatch }, api: { send() { assert.fail('Creation uses workflow dispatch'); } },
+        db: { async execute(request) {
             requests.push(request);
             if (request.array === 'servers') return { object: [] };
             if (request.array === 'organizations') return { object: [{ _id: 'tenant', location }] };

@@ -17,15 +17,15 @@ async function setup(t, { managed = true, reject = false, networkFailures = 0, n
     const candidate = { _id: 'server-1', cluster_id: 'cluster-1', deployment: { cloud: 'cloud-id', dns: [], id: 'vm-1', region: 'region-1' } };
     const server = {
         isPrimary: true, id: 'server-1', organization_id: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1',
-        crud: { send: async request => { order.push(request.method); inventoryWrites.push(plain(request.object)); return { object: [request.object] }; } },
+        db: { execute: async request => { order.push(request.method); inventoryWrites.push(plain(request.object)); return { object: [request.object] }; } },
         state: { shutdown: payload => { order.push('shutdown'); calls.push({ shutdown: plain(payload) }); } },
         fetch: (await import('../../cluster/src/fetch.js')).default,
-        workflow: { run: async request => {
+        workflow: { execute: async request => {
             order.push('send'); calls.push(plain(request));
             if (reject) throw new Error('transport failed');
             if (networkFailures-- > 0) throw Object.assign(new Error('connection reset'), { code: networkCode, name: networkName });
             const result = response;
-            assert.equal(managed, false, 'Managed dispatch must bypass server.workflow.run');
+            assert.equal(managed, false, 'Managed dispatch must bypass server.workflow.execute');
             return result;
         } }
     };
@@ -118,7 +118,7 @@ test('scale-out rejects malformed or failed workflow responses', async t => {
 
 test('AutoScaler writes removal status to primary.status without replacing the primary object', async () => {
     const writes = [];
-    const server = { organization_id: 'tenant', host: 'tenant.test', crud: { send: async request => {
+    const server = { organization_id: 'tenant', host: 'tenant.test', db: { execute: async request => {
         writes.push(plain(request));
         return { object: [request.object] };
     } } };
@@ -134,8 +134,8 @@ test('AutoScaler writes removal status to primary.status without replacing the p
 
 test('cluster snapshots include draining and terminating primaries for removal coordination', async () => {
     const reads = [];
-    const server = { id: 'server-1', cluster_id: 'cluster-1', organization_id: 'tenant', host: 'tenant.test', crud: {
-        send: async request => { reads.push(plain(request)); return { object: [] }; }
+    const server = { id: 'server-1', cluster_id: 'cluster-1', organization_id: 'tenant', host: 'tenant.test', db: {
+        execute: async request => { reads.push(plain(request)); return { object: [] }; }
     } };
     const start = source.indexOf('async function getClusterDetails(');
     const end = source.indexOf('\n/**', start);
@@ -180,7 +180,7 @@ test('cancelled capacity observation restores service without terminating or shu
 
 test('terminal primary status is mirrored before shutdown can proceed', async () => {
     const order = [];
-    const server = { organization_id: 'tenant', host: 'tenant.test', crud: { send: async request => {
+    const server = { organization_id: 'tenant', host: 'tenant.test', db: { execute: async request => {
         order.push(['local', plain(request)]);
         return { object: [request.object] };
     } }, manager: { organization_id: 'parent', send: async request => order.push(['manager', plain(request)]) } };

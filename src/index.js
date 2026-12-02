@@ -20,7 +20,7 @@ import cluster from 'node:cluster';
 import { deleteServer, collectTerminatingServers, startServerCleanup } from './cleanup.js';
 export { deleteServer } from './cleanup.js';
 import config from '@cocreate/config';
-import { getValueFromObject, dotNotationToObject } from '@cocreate/utils';
+import { getValueFromObject, dotNotationToObject, documentSelector, serverIdentity, serverQuery } from '@cocreate/utils';
 import { getDensityTarget, selectPlacement, loadCloudProviders, loadDnsLocations } from './geoScaling.js';
 
 // Guard clause verification to ensure cluster API abstraction integrity
@@ -57,22 +57,22 @@ function isAutoscalingEnabled() {
 export async function loadAutoscaleConfig() {
     clusterConfig = null;
     if (server.id) {
-        const response = await server.crud.send({
+        const response = await server.db.execute({
             method: 'object.read',
             array: 'servers',
             organization_id: server.organization_id,
             host: server.host,
-            filter: { query: { _id: server.id }, limit: 1 }
+            filter: { query: serverQuery(server.id), limit: 1 }
         });
         server.cluster_id = response?.object?.[0]?.cluster_id || server.cluster_id;
     }
     if (server.cluster_id) {
-        const response = await server.crud.send({
+        const response = await server.db.execute({
             method: 'object.read',
             array: 'clusters',
             organization_id: server.organization_id,
             host: server.host,
-            filter: { query: { _id: server.cluster_id }, limit: 1 }
+            filter: { query: documentSelector(server.cluster_id), limit: 1 }
         });
         const clusterRecord = response?.object?.[0];
         if (clusterRecord) {
@@ -101,9 +101,9 @@ export async function resolveClusterConfig(targetCluster) {
     };
     // Catalogs have provider keys at their root; keep DNS and clouds separate.
     const [dbConfig, clouds, dns] = await Promise.all([
-        config.query({ ...scope, type: 'autoscaler' }, server.crud),
-        config.query({ ...scope, type: 'clouds' }, server.crud),
-        config.query({ ...scope, type: 'dns' }, server.crud)
+        config.query({ ...scope, type: 'autoscaler' }, server.db),
+        config.query({ ...scope, type: 'clouds' }, server.db),
+        config.query({ ...scope, type: 'dns' }, server.db)
     ]);
     if (clouds && Object.keys(clouds).length) resolved.clouds = clouds;
     if (dns && Object.keys(dns).length) resolved.dns = dns;
@@ -118,10 +118,10 @@ export async function resolveClusterConfig(targetCluster) {
         if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id.trim())) {
             throw new Error(`Cluster ${type} selection must contain API IDs.`);
         }
-        const response = await server.crud.send({
+        const response = await server.db.execute({
             method: 'object.read', array: 'apis',
             organization_id: server.organization_id, host: server.host,
-            filter: { query: { type, enabled: true, ...(ids.length && { _id: { $in: ids } }) }, limit: 0 }
+            filter: { query: { type, enabled: true, ...(ids.length && { $or: ids.map(documentSelector) }) }, limit: 0 }
         });
         if (!response || response.success === false ||
             (Array.isArray(response.error) ? response.error.length : response.error) || !Array.isArray(response.object)) {
@@ -157,7 +157,7 @@ export async function resolveClusterConfig(targetCluster) {
  * @environment server
  */
 async function getClusterDetails(query = {}, currentSample) {
-    const readResponse = await server.crud.send({
+    const readResponse = await server.db.execute({
         method: 'object.read',
         array: 'servers',
         filter: {
@@ -175,7 +175,7 @@ async function getClusterDetails(query = {}, currentSample) {
     const clusterServers = readResponse?.object || [];
     const activeServers = clusterServers.filter(item => item.primary.status === 'running');
     const removingServers = clusterServers.filter(item => ['draining', 'terminating'].includes(item.primary.status));
-    const pendingResponse = await server.crud.send({
+    const pendingResponse = await server.db.execute({
         method: 'object.read',
         array: 'servers',
         filter: { query: { cluster_id: server.cluster_id, 'primary.status': 'provisioning' }, limit: 0 },
@@ -189,8 +189,8 @@ async function getClusterDetails(query = {}, currentSample) {
     const interval = Number(currentSample?.interval) ||
         Number(currentSample?.interval_seconds) * 1000 || 60000;
     const since = new Date(Date.now() - interval * 2).toISOString();
-    const ids = activeServers.map(item => String(item._id));
-    const telemetryResponse = ids.length ? await server.crud.send({
+    const ids = activeServers.map(item => String(serverIdentity(item)));
+    const telemetryResponse = ids.length ? await server.db.execute({
         method: 'object.read',
         array: 'servers_telemetry',
         filter: {
@@ -471,7 +471,7 @@ export async function determineDeployment(coordinates, activeServers = [], confi
  */
 export async function scaleOut(input, activeServers, coordinates) {
     const targetCluster = Array.isArray(input) ? clusterConfig : input;
-    if (!targetCluster?._id) throw new Error('Scale-out requires the saved cluster configuration.');
+    if (!targetCluster?.uuid) throw new Error('Scale-out requires the saved cluster configuration.');
     const target = Array.isArray(input)
         ? await determineScaleOutTarget(input, activeServers)
         : await determineDeployment(coordinates, activeServers || [], await resolveClusterConfig(targetCluster));
@@ -490,7 +490,7 @@ export async function scaleOut(input, activeServers, coordinates) {
 
 /** Send each operation's cluster through the same standard workflow envelope. */
 export async function runWorkflow(name, targetCluster) {
-    if (!targetCluster?._id) throw new Error('Server workflows require the saved cluster configuration.');
+    if (!targetCluster?.uuid) throw new Error('Server workflows require the saved cluster configuration.');
     const payload = {
         method: `workflow.${name}`,
         organization_id: server.organization_id,
@@ -500,7 +500,7 @@ export async function runWorkflow(name, targetCluster) {
     };
     return server.manager?.organization_id
         ? server.manager.send(payload)
-        : server.workflow.run(payload);
+        : server.workflow.execute(payload);
 }
 
 /**
@@ -548,7 +548,7 @@ export async function determineScaleInTarget(options) {
     let candidateServer;
 
     if (strategy === "local") {
-        candidateServer = activeServers.find(({ _id }) => String(_id) === String(server.id));
+        candidateServer = activeServers.find(item => String(serverIdentity(item)) === String(server.id));
     } else {
         const createdTime = (serverRecord) => {
             const timestamp = new Date(
@@ -556,15 +556,15 @@ export async function determineScaleInTarget(options) {
             ).getTime();
             if (Number.isFinite(timestamp)) return timestamp;
 
-            const id = String(serverRecord._id || "");
-            return /^[a-f\d]{24}$/i.test(id)
-                ? parseInt(id.slice(0, 8), 16) * 1000
-                : Number.MAX_SAFE_INTEGER;
+            const id = String(serverIdentity(serverRecord) || "").replaceAll('-', '');
+            if (/^[a-f\d]{24}$/i.test(id)) return parseInt(id.slice(0, 8), 16) * 1000;
+            if (/^[a-f\d]{12}7[a-f\d]{19}$/i.test(id)) return parseInt(id.slice(0, 12), 16);
+            return Number.MAX_SAFE_INTEGER;
         };
 
         candidateServer = [...activeServers].sort((a, b) =>
             createdTime(a) - createdTime(b) ||
-            String(a._id || "").localeCompare(String(b._id || ""))
+            String(serverIdentity(a) || "").localeCompare(String(serverIdentity(b) || ""))
         )[0];
     }
 
@@ -595,11 +595,11 @@ function checkScaleInCapacity(snapshot, candidateId, observedAfter) {
     const minimum = Number(getValueFromObject(autoscaleConfig, 'scaleIn.minClusterSize'));
     const maxCpu = Number(getValueFromObject(autoscaleConfig, 'scaleOut.cpuThreshold'));
     const maxMemory = Number(getValueFromObject(autoscaleConfig, 'scaleOut.memoryThreshold'));
-    const remaining = snapshot.servers.filter(item => String(item._id) !== String(candidateId));
+    const remaining = snapshot.servers.filter(item => String(serverIdentity(item)) !== String(candidateId));
     if (!Number.isInteger(minimum) || minimum < 0 || remaining.length < minimum) {
         return { ok: false, reason: 'Removing this node would breach the cluster minimum.' };
     }
-    if (snapshot.pendingCount || snapshot.removingServers.some(item => String(item._id) !== String(candidateId))) {
+    if (snapshot.pendingCount || snapshot.removingServers.some(item => String(serverIdentity(item)) !== String(candidateId))) {
         return { ok: false, reason: 'Another cluster capacity change is in progress.' };
     }
     if (minimum === 0 && remaining.length === 0) return { ok: true };
@@ -612,9 +612,9 @@ function checkScaleInCapacity(snapshot, candidateId, observedAfter) {
     let cpuCapacity = 0;
     let memoryCapacity = 0;
     for (const item of snapshot.servers) {
-        const isCandidate = String(item._id) === String(candidateId);
+        const isCandidate = String(serverIdentity(item)) === String(candidateId);
         if (observedAfter && isCandidate) continue;
-        const metrics = snapshot.serverMetrics.get(String(item._id));
+        const metrics = snapshot.serverMetrics.get(String(serverIdentity(item)));
         const vCPU = Number(item.deployment?.vCPU || item.vCPU);
         const memoryGb = Number(item.deployment?.memoryGb || item.memoryGb);
         if (!metrics || ![vCPU, memoryGb].every(value => Number.isFinite(value) && value > 0) ||
@@ -652,14 +652,14 @@ async function setPrimaryStatus(serverId, status) {
     const payload = {
         method: 'object.update',
         array: 'servers',
+        filter: { query: serverQuery(serverId), limit: 1 },
         object: {
-            _id: serverId,
             'primary.status': status
         },
         organization_id: server.organization_id,
         host: server.host
     };
-    const result = await server.crud.send(payload);
+    const result = await server.db.execute(payload);
     if (result?.success === false || (Array.isArray(result?.error) ? result.error.length : result?.error)) {
         throw new Error(`Unable to mark server as ${status}.`);
     }
@@ -722,13 +722,13 @@ export async function scaleIn(targetServer, options) {
 
     const apiId = candidateServer.deployment?.cloud || candidateServer.cloud ||
         candidateServer.api_id || candidateServer.deployment?.api_id;
-    const api = allowedApis.find(item => String(item._id) === String(apiId));
+    const api = allowedApis.find(item => item.uuid === apiId || item._id === apiId);
     if (!api) throw new Error('The server cloud API is not allowed by the cluster clouds.');
     const provider = api.name;
     const deploymentId = candidateServer.deployment?.id;
     const region = candidateServer.deployment?.region || candidateServer.region;
 
-    if (!clusterConfig?._id) throw new Error('Scale-in requires the saved cluster configuration.');
+    if (!clusterConfig?.uuid) throw new Error('Scale-in requires the saved cluster configuration.');
     if (!deploymentId || !region) throw new Error('The scale-in candidate needs an deployment ID and region.');
     const drainWaitSeconds = Number(getValueFromObject(autoscaleConfig, 'scaleIn.drainWaitSeconds'));
     if (!Number.isInteger(drainWaitSeconds) || drainWaitSeconds < 1) {
@@ -736,12 +736,12 @@ export async function scaleIn(targetServer, options) {
     }
 
     const before = await getClusterDetails();
-    if (!before.servers.some(item => String(item._id) === String(candidateServer._id))) return null;
+    if (!before.servers.some(item => String(serverIdentity(item)) === String(serverIdentity(candidateServer)))) return null;
     if (before.removingServers.length) {
         return null;
     }
     if (before.servers.length === 1 && !organizationIdle) return null;
-    const projected = checkScaleInCapacity(before, candidateServer._id);
+    const projected = checkScaleInCapacity(before, serverIdentity(candidateServer));
     if (!projected.ok) {
         console.log(`[@cocreate/autoscaler] [SCALE-IN] ${projected.reason}`);
         return null;
@@ -754,41 +754,41 @@ export async function scaleIn(targetServer, options) {
         deployment: {
             cloud: apiId, region, type: candidateServer.deployment?.type,
             dns: candidateServer.deployment?.dns || [],
-            server_id: candidateServer._id, id: deploymentId
+            server_id: serverIdentity(candidateServer), id: deploymentId
         }
     };
 
     const startedAt = new Date().toISOString();
     let draining = false;
     try {
-        await setPrimaryStatus(candidateServer._id, 'draining');
+        await setPrimaryStatus(serverIdentity(candidateServer), 'draining');
         // A partial delivery can still reach the target when dispatch throws.
         // Restore service if draining or the capacity observation fails before termination.
         draining = true;
-        await sendDrain(candidateServer._id, true);
+        await sendDrain(serverIdentity(candidateServer), true);
 
         let observed;
         for (let attempt = 0; attempt < 2; attempt++) {
             await new Promise(resolve => setTimeout(resolve, drainWaitSeconds * 1000));
             const after = await getClusterDetails();
-            observed = checkScaleInCapacity(after, candidateServer._id, startedAt);
+            observed = checkScaleInCapacity(after, serverIdentity(candidateServer), startedAt);
             if (observed.ok || observed.reason !== 'Waiting for fresh telemetry from remaining nodes.') break;
         }
         if (!observed?.ok) throw new Error(observed?.reason || 'Scale-in capacity check failed.');
     } catch (error) {
         console.error('[@cocreate/autoscaler] Scale-in failed; platform notification pending:', {
-            server_id: candidateServer._id, cluster_id: server.cluster_id,
+            server_id: serverIdentity(candidateServer), cluster_id: server.cluster_id,
             error_code: error?.cause?.code || error?.code || error?.name
         });
         if (draining) {
             try {
-                await sendDrain(candidateServer._id, false);
+                await sendDrain(serverIdentity(candidateServer), false);
             } catch (restoreError) {
                 console.error('[@cocreate/autoscaler] Could not restore the drained server:', restoreError);
             }
         }
         try {
-            await setPrimaryStatus(candidateServer._id, 'running');
+            await setPrimaryStatus(serverIdentity(candidateServer), 'running');
         } catch (stateError) {
             console.error('[@cocreate/autoscaler] Could not restore primary status:', stateError);
         }
@@ -796,7 +796,7 @@ export async function scaleIn(targetServer, options) {
     }
 
     // Commit retirement before provider dispatch so normal State saves preserve it.
-    await setPrimaryStatus(candidateServer._id, 'terminating');
+    await setPrimaryStatus(serverIdentity(candidateServer), 'terminating');
     console.log(`[@cocreate/autoscaler] [SCALE-IN] Sending termination request for node [${deploymentId}] through workflow.deleteOrganizationServer.`);
     let response;
     let terminationError;
@@ -812,7 +812,7 @@ export async function scaleIn(targetServer, options) {
                     'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code) || ['TimeoutError', 'AbortError'].includes(error?.name);
                 if (!networkError || attempt === 1) throw error;
                 console.error('[@cocreate/autoscaler] Termination network error; retrying:', {
-                    server_id: candidateServer._id, error_code: code || error.name
+                    server_id: serverIdentity(candidateServer), error_code: code || error.name
                 });
                 await new Promise(resolve => setTimeout(resolve, 1000));
             }
@@ -825,13 +825,13 @@ export async function scaleIn(targetServer, options) {
         terminationError = error;
         // TODO: Notify the platform about failed termination, including exhausted network retries.
         console.error('[@cocreate/autoscaler] Termination failed; platform notification pending:', {
-            server_id: candidateServer._id, cluster_id: server.cluster_id,
+            server_id: serverIdentity(candidateServer), cluster_id: server.cluster_id,
             error_code: error?.cause?.code || error?.code || error?.name
         });
     }
 
-    if (terminationError) await setPrimaryStatus(candidateServer._id, 'failed');
-    server.state.shutdown({ server: candidateServer._id, primary: true, organization_id: server.organization_id });
+    if (terminationError) await setPrimaryStatus(serverIdentity(candidateServer), 'failed');
+    server.state.shutdown({ server: serverIdentity(candidateServer), primary: true, organization_id: server.organization_id });
     if (terminationError) throw terminationError;
     return response;
 }
@@ -853,11 +853,11 @@ function isScaleInCoordinator(snapshot, policy) {
     // with low local load coordinates this decision; the configured strategy still
     // decides which node is removed.
     const eligible = snapshot.servers.filter(item => {
-        const metrics = snapshot.serverMetrics.get(String(item._id));
+        const metrics = snapshot.serverMetrics.get(String(serverIdentity(item)));
         return metrics && thresholdBelow(metrics.cpu, policy.cpuThreshold) &&
             thresholdBelow(metrics.memory, policy.memoryThreshold);
     });
-    return eligible.map(item => String(item._id)).sort()[0] === String(server.id);
+    return eligible.map(item => String(serverIdentity(item))).sort()[0] === String(server.id);
 }
 
 function placementLocations(sample) {
@@ -952,11 +952,11 @@ async function onTelemetry(message) {
         const clusterData = await getClusterDetails({}, sample);
         const activeCount = clusterData.totalCount;
         const clusterSize = activeCount + clusterData.pendingCount;
-        const firstId = clusterData.servers.map(item => String(item._id)).sort()[0];
+        const firstId = clusterData.servers.map(item => String(serverIdentity(item))).sort()[0];
         floorLeader = firstId === String(server.id);
         lastFloorCheckAt = Date.now();
         if (clusterData.removingServers.length) return;
-        if (!clusterData.servers.some(item => String(item._id) === String(server.id))) return;
+        if (!clusterData.servers.some(item => String(serverIdentity(item)) === String(server.id))) return;
         const maximum = Number(outPolicy.maxClusterSize);
         const canAdd = !Number.isInteger(maximum) || maximum === 0 || clusterSize < maximum;
 
@@ -1008,7 +1008,7 @@ async function onTelemetry(message) {
 async function onOrganizationPeers({ organization_id, peers } = {}) {
     if (!organization_id || organization_id === server.organization_id || !Array.isArray(peers) || peers.length) return;
     try {
-        const response = await server.crud.send({
+        const response = await server.db.execute({
             method: 'object.read', array: 'clusters', organization_id: server.organization_id, host: server.host,
             filter: { query: { type: 'organization', managedOrganization: organization_id }, limit: 1 }
         });
@@ -1017,16 +1017,16 @@ async function onOrganizationPeers({ organization_id, peers } = {}) {
         }
         const cluster = response.object[0];
         if (!cluster) return;
-        const organizationResponse = await server.crud.send({
+        const organizationResponse = await server.db.execute({
             method: 'object.read', array: 'organizations', organization_id: server.organization_id, host: server.host,
-            filter: { query: { _id: organization_id }, limit: 1 }
+            filter: { query: { uuid: organization_id }, limit: 1 }
         });
         if (!organizationResponse || organizationResponse.success === false ||
             (Array.isArray(organizationResponse.error) ? organizationResponse.error.length : organizationResponse.error) ||
             !Array.isArray(organizationResponse.object)) throw new Error('Unable to read the organization location.');
         const result = await scaleOut(cluster, [], organizationResponse.object[0]?.location);
-        if (!result.data?.server?._id || !result.data.id) throw new Error('Provisioning returned no server or deployment ID.');
-        watchStartup(result.data.server._id);
+        if (!serverIdentity(result.data?.server) || !result.data.id) throw new Error('Provisioning returned no server or deployment ID.');
+        watchStartup(serverIdentity(result.data.server));
     } catch (error) {
         console.error('[@cocreate/autoscaler] Organization cluster startup failed:', {
             organization_id, error_code: error?.cause?.code || error?.code || error?.name
@@ -1039,13 +1039,13 @@ function watchStartup(serverId) {
     const timer = setTimeout(async () => {
         if (server.state?.isShuttingDown) return;
         try {
-            const response = await server.crud.send({
+            const response = await server.db.execute({
                 method: 'object.read', array: 'servers',
                 organization_id: server.organization_id, host: server.host,
-                filter: { query: { _id: serverId }, limit: 1 }
+                filter: { query: serverQuery(serverId), limit: 1 }
             });
             if (!response || response.error?.length || response.success === false || !Array.isArray(response.object)) throw new Error('Unable to read startup state.');
-            const record = response.object.find(record => String(record._id) === serverId);
+            const record = response.object.find(record => String(serverIdentity(record)) === serverId);
             const reported = record && (
                 (typeof record.primary?.status === 'string' && record.primary.status !== 'provisioning') ||
                 Object.entries(record).some(([key, value]) => /^worker\d+$/.test(key) && typeof value?.status === 'string')

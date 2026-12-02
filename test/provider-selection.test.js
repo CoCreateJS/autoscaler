@@ -32,7 +32,7 @@ async function setup(t, { records = apis, apiError = false } = {}) {
     const requests = [];
     await init(Object.assign(new EventEmitter(), {
         organization_id: 'platform', host: 'platform.test',
-        crud: { async send(request) {
+        db: { async execute(request) {
             requests.push(request);
             if (apiError) return { error: ['unavailable'] };
             const query = request.filter.query;

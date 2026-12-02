@@ -101,7 +101,7 @@ test('scoped enabled catalogs load separately and drive placement through VM siz
     ];
     const server = {
         cluster_id: 'cluster-1', organization_id: 'tenant-1', host: 'tenant.test',
-        crud: { async send(request) {
+        db: { async execute(request) {
             requests.push(request);
             if (request.array === 'clusters') return { object: [{
                 _id: 'cluster-1', clouds: ['aws-api'], autoscaling: { enabled: true }, startupScript: 'saved cluster script'
@@ -156,7 +156,7 @@ for (const managed of [false, true]) {
         const send = async payload => { requests.push(JSON.parse(JSON.stringify(payload))); return { data: { id: 'i-1' } }; };
         const context = vm.createContext({ clusterConfig,
             server: { organization_id: 'tenant', host: 'tenant.test',
-                ...(managed ? { manager: { organization_id: 'platform', send } } : { workflow: { run: send } }) },
+                ...(managed ? { manager: { organization_id: 'platform', send } } : { workflow: { execute: send } }) },
             determineScaleOutTarget: async () => ({ apiId: 'cloud-api', region: 'new-region', type: 'new-vm', vCPU: 2, memoryGb: 4, dns })
         });
         vm.runInContext(`${dispatch}\n${implementation}`, context);

@@ -1,3 +1,5 @@
+import { serverIdentity, serverQuery } from '@cocreate/utils';
+
 const failed = result => !result || result.success === false ||
     (Array.isArray(result.error) ? result.error.length : result.error);
 
@@ -7,13 +9,13 @@ export async function deleteServer(server, serverId, {
     notifyManager = true
 } = {}) {
     const payload = {
-        method: 'object.delete', array: 'servers', object: [{ _id: serverId }],
+        method: 'object.delete', array: 'servers', filter: { query: serverQuery(serverId), limit: 1 },
         organization_id: server.organization_id, host: server.host
     };
     let result;
     for (const scope of scopes) {
         // CRUD resolves database/storage on its input; keep that local to this scope.
-        result = await server.crud.send({ ...payload, ...scope });
+        result = await server.db.execute({ ...payload, ...scope });
         if (failed(result)) throw new Error(`Unable to delete server inventory ${serverId}.`);
     }
     if (notifyManager && server.manager?.organization_id) {
@@ -26,7 +28,7 @@ export async function deleteServer(server, serverId, {
 /** Collect only this cluster's committed retirements; failed records remain for investigation. */
 export async function collectTerminatingServers(server) {
     if (!server.cluster_id) throw new Error('Server inventory cleanup requires a cluster ID.');
-    const response = await server.crud.send({
+    const response = await server.db.execute({
         method: 'object.read', array: 'servers',
         filter: { query: { cluster_id: server.cluster_id, 'primary.status': 'terminating' }, limit: 0 },
         organization_id: server.organization_id, host: server.host
@@ -35,10 +37,10 @@ export async function collectTerminatingServers(server) {
         throw new Error('Unable to read terminating server inventory.');
     }
     for (const record of response.object) {
-        try { await deleteServer(server, record._id); }
+        try { await deleteServer(server, serverIdentity(record)); }
         catch (error) {
             console.error('[@cocreate/autoscaler] Server inventory cleanup failed:', {
-                server_id: record._id, cluster_id: server.cluster_id, error: error.message
+                server_id: serverIdentity(record), cluster_id: server.cluster_id, error: error.message
             });
         }
     }

@@ -18,7 +18,7 @@ function setup(managed = false) {
     const server = {
         mesh: new EventEmitter(),
         id: 'running', cluster_id: 'cluster', organization_id: 'tenant', host: 'tenant.test', on() {},
-        crud: { send: async request => {
+        db: { execute: async request => {
             calls.push(request);
             if (request.array === 'clusters') return { object: [{ _id: 'cluster', clouds: [] }] };
             if (request.method === 'object.read') {
@@ -64,7 +64,7 @@ test('managed local deletion also asks Manager to delete its copy; duplicate del
 
 test('local CRUD scope resolution does not leak into the forwarded deletion envelope', async () => {
     const { server } = setup(true);
-    server.crud.send = async payload => {
+    server.db.execute = async payload => {
         payload.database = 'tenant-database';
         payload.storageConfig = { connectionString: 'tenant-only' };
         payload.storage = 'tenant-storage';
@@ -98,7 +98,7 @@ test('parent cleanup deletes tenant before platform, with no status read or mirr
 test('an actual tenant deletion failure keeps the platform copy available', async () => {
     const { server } = setup();
     const calls = [];
-    server.crud.send = async request => { calls.push(request); return { error: ['Unavailable'] }; };
+    server.db.execute = async request => { calls.push(request); return { error: ['Unavailable'] }; };
     await assert.rejects(deleteServer(server, 'terminating', {
         scopes: [{ organization_id: 'tenant' }, { organization_id: 'platform' }], notifyManager: false
     }), /Unable to delete/);
@@ -131,7 +131,7 @@ test('sweep reports deletion failures and continues collecting other records', a
     const { server } = setup();
     const logs = [], deleted = [];
     t.mock.method(console, 'error', (...args) => logs.push(args));
-    server.crud.send = async request => {
+    server.db.execute = async request => {
         if (request.method === 'object.read') return { object: [{ _id: 'bad' }, { _id: 'good' }] };
         deleted.push(request.object[0]._id);
         return request.object[0]._id === 'bad' ? { error: ['Unavailable'] } : { object: [] };

@@ -255,7 +255,7 @@ shutdown and inventory cleanup follow the existing lifecycle.
 Scale-out keeps the saved cluster separate from merged autoscaler catalogs. After placement
 and VM sizing, it sends `workflow.createOrganizationServer` with
 `createOrganizationServer: { ...cluster, deployment }`. The deployment contains the selected
-cloud API ID, region, type and sorted dns POP array. Local dispatch uses `server.workflow.run`;
+cloud API ID, region, type and sorted dns POP array. Local dispatch uses `server.workflow.execute`;
 managed nodes use the same envelope through `server.manager.send`. The common platform
 workflow owns validation and inventory; provider workflows own cloud operations. Scale-out
 requires a saved cluster and its rendered startup script. Scale-in sends `workflow.deleteOrganizationServer` through that same dispatch helper.
@@ -269,7 +269,7 @@ cluster without replacing the platform's cached configuration. Missing or invali
 coordinates stop activation. Saved clusters no longer need a static deployment. The listener is installed before
 Mesh initialization. Telemetry continues to call `scaleOut(clientLocations, activeServers)`.
 `runWorkflow(name, cluster)` constructs a fresh standard envelope per operation, choosing
-`server.manager.send` or `server.workflow.run`. It does not store a shared mutable payload.
+`server.manager.send` or `server.workflow.execute`. It does not store a shared mutable payload.
 Deletion passes the selected server reference; the parent workflow reloads canonical
 inventory and delegates to `delete<CloudName>Instance`. DNS registration/removal is
 still pending integration; delayed inventory cleanup remains separate.
