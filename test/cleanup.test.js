@@ -17,7 +17,7 @@ function setup(managed = false) {
     ]);
     const server = {
         mesh: new EventEmitter(),
-        id: 'running', cluster_id: 'cluster', organization_id: 'tenant', host: 'tenant.test', on() {},
+        id: 'running', cluster_id: 'cluster', organizationId: 'tenant', host: 'tenant.test', on() {},
         db: { execute: async request => {
             calls.push(request);
             if (request.array === 'clusters') return { object: [{ _id: 'cluster', clouds: [] }] };
@@ -36,7 +36,7 @@ function setup(managed = false) {
     };
     const mirrors = [];
     if (managed) server.manager = {
-        organization_id: 'platform', send: async request => { mirrors.push(request); return { object: [] }; }
+        organizationId: 'platform', send: async request => { mirrors.push(request); return { object: [] }; }
     };
     return { server, records, calls, mirrors };
 }
@@ -47,7 +47,7 @@ test('sweep deletes only its own terminating inventory and does not reread each 
     assert.deepEqual([...records.keys()], ['failed', 'running', 'provisioning', 'other']);
     assert.deepEqual(calls.map(call => call.method), ['db.object.read', 'db.object.delete']);
     assert.deepEqual(calls[0].filter.query, { cluster_id: 'cluster', 'primary.status': 'terminating' });
-    assert.equal(calls[1].organization_id, 'tenant');
+    assert.equal(calls[1].organizationId, 'tenant');
 });
 
 test('managed local deletion also asks Manager to delete its copy; duplicate deletes succeed', async () => {
@@ -58,7 +58,7 @@ test('managed local deletion also asks Manager to delete its copy; duplicate del
     assert.ok(calls.every(call => call.method === 'db.object.delete'));
     assert.deepEqual(mirrors, Array(2).fill({
         method: 'db.object.delete', array: 'servers', object: [{ _id: 'terminating' }],
-        organization_id: 'tenant', host: 'tenant.test'
+        organizationId: 'tenant', host: 'tenant.test'
     }));
 });
 
@@ -74,23 +74,23 @@ test('local CRUD scope resolution does not leak into the forwarded deletion enve
     let forwarded;
     server.manager.send = async payload => {
         forwarded = structuredClone(payload);
-        payload.organization_id = 'platform';
+        payload.organizationId = 'platform';
         return { object: [] };
     };
     await deleteServer(server, 'server-id');
     assert.deepEqual(forwarded, {
         method: 'db.object.delete', array: 'servers', object: [{ _id: 'server-id' }],
-        organization_id: 'tenant', host: 'tenant.test'
+        organizationId: 'tenant', host: 'tenant.test'
     });
 });
 
 test('parent cleanup deletes tenant before platform, with no status read or mirror loop', async () => {
     const { server, calls, mirrors } = setup(true);
     await deleteServer(server, 'terminating', {
-        scopes: [{ organization_id: 'tenant', host: 'tenant.test' }, { organization_id: 'platform', host: 'platform.test' }],
+        scopes: [{ organizationId: 'tenant', host: 'tenant.test' }, { organizationId: 'platform', host: 'platform.test' }],
         notifyManager: false
     });
-    assert.deepEqual(calls.map(call => call.organization_id), ['tenant', 'platform']);
+    assert.deepEqual(calls.map(call => call.organizationId), ['tenant', 'platform']);
     assert.ok(calls.every(call => call.method === 'db.object.delete'));
     assert.deepEqual(mirrors, []);
 });
@@ -100,7 +100,7 @@ test('an actual tenant deletion failure keeps the platform copy available', asyn
     const calls = [];
     server.db.execute = async request => { calls.push(request); return { error: ['Unavailable'] }; };
     await assert.rejects(deleteServer(server, 'terminating', {
-        scopes: [{ organization_id: 'tenant' }, { organization_id: 'platform' }], notifyManager: false
+        scopes: [{ organizationId: 'tenant' }, { organizationId: 'platform' }], notifyManager: false
     }), /Unable to delete/);
     assert.equal(calls.length, 1);
 });

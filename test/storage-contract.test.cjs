@@ -14,7 +14,7 @@ test('scale-out forwards the saved cluster storage and startup script to its wor
     const context = vm.createContext({ clusterConfig,
         config: { get() { assert.fail('Dispatch does not read node credentials'); } },
         determineScaleOutTarget: async () => ({ apiId: 'cloud-api', region: 'example', type: 'small', dns: [] }),
-        server: { organization_id: 'tenant', host: 'tenant.test',
+        server: { organizationId: 'tenant', host: 'tenant.test',
             db: { execute() { assert.fail('The workflow owns inventory and storage validation'); } },
             api: { send() { assert.fail('Scale-out targets a workflow'); } },
             workflow: { execute: async payload => { requests.push(JSON.parse(JSON.stringify(payload))); return { data: { id: 'i-test' } }; } }

@@ -31,7 +31,7 @@ async function setup(t, { records = apis, apiError = false } = {}) {
     t.mock.method(config, 'query', async ({ type }) => structuredClone(catalogs[type] || {}));
     const requests = [];
     await init(Object.assign(new EventEmitter(), {
-        organization_id: 'platform', host: 'platform.test',
+        organizationId: 'platform', host: 'platform.test',
         db: { async execute(request) {
             requests.push(request);
             if (apiError) return { error: ['unavailable'] };
@@ -56,7 +56,7 @@ for (const selection of [undefined, '', []]) {
         assert.ok(!JSON.stringify(target).includes('test-secret'));
         assert.deepEqual(cluster, original);
         for (const request of requests) {
-            assert.equal(request.organization_id, 'platform');
+            assert.equal(request.organizationId, 'platform');
             assert.equal(request.filter.query.enabled, true);
             assert.equal(request.filter.limit, 0);
             assert.equal(request.filter.query._id, undefined);

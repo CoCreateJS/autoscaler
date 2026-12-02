@@ -26,7 +26,7 @@ async function snapshot(currentSample) {
         memory: { avg: record._id === 'node-0' ? 30 : record._id === 'node-1' ? 50 : 99 }
     }));
     const reads = [];
-    const server = { id: 'node-0', cluster_id: 'cluster-1', organization_id: 'tenant', host: 'tenant.test', db: {
+    const server = { id: 'node-0', cluster_id: 'cluster-1', organizationId: 'tenant', host: 'tenant.test', db: {
         execute: async request => {
             reads.push(plain(request));
             const query = request.filter.query;

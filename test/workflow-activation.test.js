@@ -9,7 +9,7 @@ async function setup(t, { managed = false, missing = false, readError = false, l
     t.mock.method(console, 'log', () => {});
     const errors = [];
     t.mock.method(console, 'error', (...args) => errors.push(args));
-    t.mock.method(config, 'get', key => key === 'manager' ? { organization_id: 'platform', enabled: true } : undefined);
+    t.mock.method(config, 'get', key => key === 'manager' ? { organizationId: 'platform', enabled: true } : undefined);
     const instances = [{ name: 'small', vCPU: 2, memoryGb: 4, default: true }];
     const scopes = [];
     t.mock.method(config, 'query', async scope => {
@@ -26,8 +26,8 @@ async function setup(t, { managed = false, missing = false, readError = false, l
     const original = structuredClone(saved), requests = [], calls = [];
     const dispatch = async payload => { calls.push(payload); return { data: { id: 'i-first', server: { _id: 'new-node' } } }; };
     const server = Object.assign(new EventEmitter(), {
-        id: 'node', organization_id: managed ? 'tenant' : 'platform', host: managed ? 'tenant.test' : 'platform.test', isPrimary: true,
-        ...(managed && { manager: { organization_id: 'platform', send: dispatch } }),
+        id: 'node', organizationId: managed ? 'tenant' : 'platform', host: managed ? 'tenant.test' : 'platform.test', isPrimary: true,
+        ...(managed && { manager: { organizationId: 'platform', send: dispatch } }),
         workflow: { execute: dispatch }, api: { send() { assert.fail('Creation uses workflow dispatch'); } },
         db: { async execute(request) {
             requests.push(request);
@@ -47,7 +47,7 @@ async function setup(t, { managed = false, missing = false, readError = false, l
 
 test('organizationPeers generates the first deployment from organization coordinates and target-cluster policies', async t => {
     const { server, saved, original, requests, calls, errors, scopes } = await setup(t);
-    await server.listeners('organizationPeers')[0]({ organization_id: 'tenant', peers: [] });
+    await server.listeners('organizationPeers')[0]({ organizationId: 'tenant', peers: [] });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].method, 'workflow.createOrganizationServer');
     assert.deepEqual(calls[0].createOrganizationServer, { ...original, deployment: {
@@ -56,7 +56,7 @@ test('organizationPeers generates the first deployment from organization coordin
         location: { latitude: 0, longitude: 11 }
     } });
     assert.equal(requests.find(item => item.array === 'organizations').filter.query._id, 'tenant');
-    assert.ok(scopes.some(scope => scope.cluster === 'tenant-cluster' && scope.organization_id === 'platform'));
+    assert.ok(scopes.some(scope => scope.cluster === 'tenant-cluster' && scope.organizationId === 'platform'));
     assert.deepEqual(saved, original);
     assert.deepEqual(errors, []);
 });
@@ -80,15 +80,15 @@ for (const managed of [false, true]) {
 test('nonempty peers and the local organization do not launch a first node', async t => {
     const { server, calls } = await setup(t);
     const handler = server.listeners('organizationPeers')[0];
-    await handler({ organization_id: 'tenant', peers: [{ _id: 'existing' }] });
-    await handler({ organization_id: 'platform', peers: [] });
+    await handler({ organizationId: 'tenant', peers: [{ _id: 'existing' }] });
+    await handler({ organizationId: 'platform', peers: [] });
     assert.deepEqual(calls, []);
 });
 for (const options of [{ missing: true }, { readError: true }, { location: null },
     { location: { latitude: 91, longitude: 0 } }, { location: { latitude: 0, longitude: '0' } }]) {
     test(`unavailable cluster or invalid location does not dispatch: ${JSON.stringify(options)}`, async t => {
         const { server, calls } = await setup(t, options);
-        await server.listeners('organizationPeers')[0]({ organization_id: 'tenant', peers: [] });
+        await server.listeners('organizationPeers')[0]({ organizationId: 'tenant', peers: [] });
         assert.deepEqual(calls, []);
     });
 }

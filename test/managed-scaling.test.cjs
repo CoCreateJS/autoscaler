@@ -11,12 +11,12 @@ function extract(name) {
 async function setup(t, { managed = true, reject = false, networkFailures = 0, networkCode = 'ECONNRESET', networkName = 'Error', response = { data: { id: 'vm-2' } } } = {}) {
     const { init: initManager } = await import('../../cluster/src/manager.js');
     const { default: config } = await import('@cocreate/config');
-    t.mock.method(config, 'get', () => managed ? { organization_id: 'parent', host: 'parent.test', apiKey: 'test-only-management-key' } : undefined);
+    t.mock.method(config, 'get', () => managed ? { organizationId: 'parent', host: 'parent.test', apiKey: 'test-only-management-key' } : undefined);
     t.mock.method(config, 'query', async () => undefined);
     const calls = [], order = [], inventoryWrites = [];
     const candidate = { _id: 'server-1', cluster_id: 'cluster-1', deployment: { cloud: 'cloud-id', dns: [], id: 'vm-1', region: 'region-1' } };
     const server = {
-        isPrimary: true, id: 'server-1', organization_id: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1',
+        isPrimary: true, id: 'server-1', organizationId: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1',
         db: { execute: async request => { order.push(request.method); inventoryWrites.push(plain(request.object)); return { object: [request.object] }; } },
         state: { shutdown: payload => { order.push('shutdown'); calls.push({ shutdown: plain(payload) }); } },
         fetch: (await import('../../cluster/src/fetch.js')).default,
@@ -70,7 +70,7 @@ for (const action of ['scaleOut', 'scaleIn']) {
         assert.equal(outer.options.headers.Authorization, 'Bearer test-only-management-key');
         const name = action === 'scaleOut' ? 'createOrganizationServer' : 'deleteOrganizationServer';
         assert.equal(inner.method, `workflow.${name}`);
-        assert.equal(inner.organization_id, 'parent');
+        assert.equal(inner.organizationId, 'parent');
         assert.equal(inner.managedOrganization, 'tenant');
         assert.equal(inner[name]._id, 'cluster-1');
         if (action === 'scaleIn') {
@@ -90,7 +90,7 @@ for (const action of ['scaleOut', 'scaleIn']) {
         const { context, calls, order } = await setup(t, { managed: false });
         await context[action](action === 'scaleOut' ? [] : undefined);
         assert.equal(calls[0].method, action === 'scaleOut' ? 'workflow.createOrganizationServer' : 'workflow.deleteOrganizationServer');
-        assert.equal(calls[0].organization_id, 'tenant');
+        assert.equal(calls[0].organizationId, 'tenant');
         if (action === 'scaleIn') {
             assert.ok(order.indexOf('terminating') < order.indexOf('send'));
             assert.deepEqual(order.slice(-2), ['send', 'shutdown']);
@@ -118,7 +118,7 @@ test('scale-out rejects malformed or failed workflow responses', async t => {
 
 test('AutoScaler writes removal status to primary.status without replacing the primary object', async () => {
     const writes = [];
-    const server = { organization_id: 'tenant', host: 'tenant.test', db: { execute: async request => {
+    const server = { organizationId: 'tenant', host: 'tenant.test', db: { execute: async request => {
         writes.push(plain(request));
         return { object: [request.object] };
     } } };
@@ -129,12 +129,12 @@ test('AutoScaler writes removal status to primary.status without replacing the p
     await context.setPrimaryStatus('server-1', 'terminating');
     assert.deepEqual(writes, [{ method: 'db.object.update', array: 'servers', object: {
         _id: 'server-1', 'primary.status': 'terminating'
-    }, organization_id: 'tenant', host: 'tenant.test' }]);
+    }, organizationId: 'tenant', host: 'tenant.test' }]);
 });
 
 test('cluster snapshots include draining and terminating primaries for removal coordination', async () => {
     const reads = [];
-    const server = { id: 'server-1', cluster_id: 'cluster-1', organization_id: 'tenant', host: 'tenant.test', db: {
+    const server = { id: 'server-1', cluster_id: 'cluster-1', organizationId: 'tenant', host: 'tenant.test', db: {
         execute: async request => { reads.push(plain(request)); return { object: [] }; }
     } };
     const start = source.indexOf('async function getClusterDetails(');
@@ -154,7 +154,7 @@ for (const managed of [true, false]) {
         assert.equal(calls.filter(call => !call.shutdown).length, 2);
         assert.ok(order.indexOf('terminating') < order.indexOf('send'));
             assert.deepEqual(order.slice(-2), ['send', 'shutdown']);
-        assert.deepEqual(calls.at(-1).shutdown, { server: 'server-1', primary: true, organization_id: 'tenant' });
+        assert.deepEqual(calls.at(-1).shutdown, { server: 'server-1', primary: true, organizationId: 'tenant' });
     });
     test(`exhausted termination retries mark failed then shutdown (managed=${managed})`, async t => {
         const { context, calls, order } = await setup(t, { managed, networkFailures: 2 });
@@ -180,10 +180,10 @@ test('cancelled capacity observation restores service without terminating or shu
 
 test('terminal primary status is mirrored before shutdown can proceed', async () => {
     const order = [];
-    const server = { organization_id: 'tenant', host: 'tenant.test', db: { execute: async request => {
+    const server = { organizationId: 'tenant', host: 'tenant.test', db: { execute: async request => {
         order.push(['local', plain(request)]);
         return { object: [request.object] };
-    } }, manager: { organization_id: 'parent', send: async request => order.push(['manager', plain(request)]) } };
+    } }, manager: { organizationId: 'parent', send: async request => order.push(['manager', plain(request)]) } };
     const start = source.indexOf('async function setPrimaryStatus(');
     const end = source.indexOf('\nasync function sendDrain(', start);
     const context = vm.createContext({ server, console });

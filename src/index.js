@@ -60,7 +60,7 @@ export async function loadAutoscaleConfig() {
         const response = await server.db.execute({
             method: 'db.object.read',
             array: 'servers',
-            organization_id: server.organization_id,
+            organizationId: server.organizationId,
             host: server.host,
             filter: { query: serverQuery(server.id), limit: 1 }
         });
@@ -70,7 +70,7 @@ export async function loadAutoscaleConfig() {
         const response = await server.db.execute({
             method: 'db.object.read',
             array: 'clusters',
-            organization_id: server.organization_id,
+            organizationId: server.organizationId,
             host: server.host,
             filter: { query: documentSelector(server.cluster_id), limit: 1 }
         });
@@ -95,7 +95,7 @@ export async function resolveClusterConfig(targetCluster) {
     const sysConfig = await config.get('autoscaler');
 
     const scope = {
-        organization_id: server.organization_id,
+        organizationId: server.organizationId,
         server: server.host,
         cluster: targetCluster?._id
     };
@@ -120,7 +120,7 @@ export async function resolveClusterConfig(targetCluster) {
         }
         const response = await server.db.execute({
             method: 'db.object.read', array: 'apis',
-            organization_id: server.organization_id, host: server.host,
+            organizationId: server.organizationId, host: server.host,
             filter: { query: { type, enabled: true, ...(ids.length && { $or: ids.map(documentSelector) }) }, limit: 0 }
         });
         if (!response || response.success === false ||
@@ -167,7 +167,7 @@ async function getClusterDetails(query = {}, currentSample) {
                 cluster_id: server.cluster_id
             }
         },
-        organization_id: server.organization_id,
+        organizationId: server.organizationId,
         host: server.host
     });
 
@@ -179,7 +179,7 @@ async function getClusterDetails(query = {}, currentSample) {
         method: 'db.object.read',
         array: 'servers',
         filter: { query: { cluster_id: server.cluster_id, 'primary.status': 'provisioning' }, limit: 0 },
-        organization_id: server.organization_id,
+        organizationId: server.organizationId,
         host: server.host
     });
     if (pendingResponse?.error?.length) throw new Error('Unable to read provisioning cluster servers.');
@@ -198,7 +198,7 @@ async function getClusterDetails(query = {}, currentSample) {
             sort: [{ key: 'timestamp', direction: 'desc' }],
             limit: 0
         },
-        organization_id: server.organization_id,
+        organizationId: server.organizationId,
         host: server.host
     }) : null;
     if (telemetryResponse?.error?.length) throw new Error('Unable to read cluster telemetry.');
@@ -493,12 +493,12 @@ export async function runWorkflow(name, targetCluster) {
     if (!targetCluster?.uuid) throw new Error('Server workflows require the saved cluster configuration.');
     const payload = {
         method: `workflow.${name}`,
-        organization_id: server.organization_id,
+        organizationId: server.organizationId,
         host: server.host,
-        managedOrganization: targetCluster.managedOrganization || server.organization_id,
+        managedOrganization: targetCluster.managedOrganization || server.organizationId,
         [name]: { ...targetCluster }
     };
-    return server.manager?.organization_id
+    return server.manager?.organizationId
         ? server.manager.send(payload)
         : server.workflow.execute(payload);
 }
@@ -656,14 +656,14 @@ async function setPrimaryStatus(serverId, status) {
         object: {
             'primary.status': status
         },
-        organization_id: server.organization_id,
+        organizationId: server.organizationId,
         host: server.host
     };
     const result = await server.db.execute(payload);
     if (result?.success === false || (Array.isArray(result?.error) ? result.error.length : result?.error)) {
         throw new Error(`Unable to mark server as ${status}.`);
     }
-    if (server.manager?.organization_id) {
+    if (server.manager?.organizationId) {
         try { await server.manager.send({ ...payload, object: { ...payload.object, cluster_id: server.cluster_id } }); }
         catch (error) {
             console.error('[@cocreate/autoscaler] Unable to mirror server status to its manager:', {
@@ -831,7 +831,7 @@ export async function scaleIn(targetServer, options) {
     }
 
     if (terminationError) await setPrimaryStatus(serverIdentity(candidateServer), 'failed');
-    server.state.shutdown({ server: serverIdentity(candidateServer), primary: true, organization_id: server.organization_id });
+    server.state.shutdown({ server: serverIdentity(candidateServer), primary: true, organizationId: server.organizationId });
     if (terminationError) throw terminationError;
     return response;
 }
@@ -888,7 +888,7 @@ function placementLocations(sample) {
  * @environment server
  */
 async function onOrganizationDisconnected(message) {
-    if (message.organization_id !== server.organization_id || !isAutoscalingEnabled() ||
+    if (message.organizationId !== server.organizationId || !isAutoscalingEnabled() ||
         Number(getValueFromObject(autoscaleConfig, 'scaleIn.minClusterSize')) !== 0) return;
     organizationIdle = true;
     if (evaluating) return;
@@ -1005,12 +1005,12 @@ async function onTelemetry(message) {
 }
 
 /** Place the first node using the organization location instead of traffic density. */
-async function onOrganizationPeers({ organization_id, peers } = {}) {
-    if (!organization_id || organization_id === server.organization_id || !Array.isArray(peers) || peers.length) return;
+async function onOrganizationPeers({ organizationId, peers } = {}) {
+    if (!organizationId || organizationId === server.organizationId || !Array.isArray(peers) || peers.length) return;
     try {
         const response = await server.db.execute({
-            method: 'db.object.read', array: 'clusters', organization_id: server.organization_id, host: server.host,
-            filter: { query: { type: 'organization', managedOrganization: organization_id }, limit: 1 }
+            method: 'db.object.read', array: 'clusters', organizationId: server.organizationId, host: server.host,
+            filter: { query: { type: 'organization', managedOrganization: organizationId }, limit: 1 }
         });
         if (!response || response.success === false || response.error?.length || !Array.isArray(response.object)) {
             throw new Error('Unable to read the organization cluster.');
@@ -1018,8 +1018,8 @@ async function onOrganizationPeers({ organization_id, peers } = {}) {
         const cluster = response.object[0];
         if (!cluster) return;
         const organizationResponse = await server.db.execute({
-            method: 'db.object.read', array: 'organizations', organization_id: server.organization_id, host: server.host,
-            filter: { query: { uuid: organization_id }, limit: 1 }
+            method: 'db.object.read', array: 'organizations', organizationId: server.organizationId, host: server.host,
+            filter: { query: { uuid: organizationId }, limit: 1 }
         });
         if (!organizationResponse || organizationResponse.success === false ||
             (Array.isArray(organizationResponse.error) ? organizationResponse.error.length : organizationResponse.error) ||
@@ -1029,7 +1029,7 @@ async function onOrganizationPeers({ organization_id, peers } = {}) {
         watchStartup(serverIdentity(result.data.server));
     } catch (error) {
         console.error('[@cocreate/autoscaler] Organization cluster startup failed:', {
-            organization_id, error_code: error?.cause?.code || error?.code || error?.name
+            organizationId, error_code: error?.cause?.code || error?.code || error?.name
         });
     }
 }
@@ -1041,7 +1041,7 @@ function watchStartup(serverId) {
         try {
             const response = await server.db.execute({
                 method: 'db.object.read', array: 'servers',
-                organization_id: server.organization_id, host: server.host,
+                organizationId: server.organizationId, host: server.host,
                 filter: { query: serverQuery(serverId), limit: 1 }
             });
             if (!response || response.error?.length || response.success === false || !Array.isArray(response.object)) throw new Error('Unable to read startup state.');
@@ -1073,13 +1073,13 @@ export async function init(serverInstance) {
     await loadAutoscaleConfig();
     organizationIdle = false;
     const manager = config.get('manager') || {};
-    if (manager.enabled === true && manager.organization_id === server.organization_id) {
+    if (manager.enabled === true && manager.organizationId === server.organizationId) {
         server.on('organizationPeers', onOrganizationPeers);
     }
     server.on('telemetry', onTelemetry);
     server.on('orgDisconnected', onOrganizationDisconnected);
     server.on('orgConnected', message => {
-        if (message.organization_id === server.organization_id) organizationIdle = false;
+        if (message.organizationId === server.organizationId) organizationIdle = false;
     });
     clearInterval(cleanupTimer);
     cleanupTimer = startServerCleanup(server);

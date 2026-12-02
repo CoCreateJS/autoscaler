@@ -100,7 +100,7 @@ test('scoped enabled catalogs load separately and drive placement through VM siz
         { type: 'dns', enabled: true, cluster: 'other-cluster', config: { other: [location(4, 0)] } }
     ];
     const server = {
-        cluster_id: 'cluster-1', organization_id: 'tenant-1', host: 'tenant.test',
+        cluster_id: 'cluster-1', organizationId: 'tenant-1', host: 'tenant.test',
         db: { async execute(request) {
             requests.push(request);
             if (request.array === 'clusters') return { object: [{
@@ -134,7 +134,7 @@ test('scoped enabled catalogs load separately and drive placement through VM siz
     assert.equal(result.vCPU, 2);
     assert.equal(result.memoryGb, 4);
     for (const request of requests.filter(item => item.array === 'configs')) {
-        assert.equal(request.organization_id, 'tenant-1');
+        assert.equal(request.organizationId, 'tenant-1');
         assert.equal(request.filter.query.enabled, true);
         assert.notEqual(request.filter.query.type, 'startupscript');
         assert.equal(request.filter.query.type?.$in?.includes('startupscript') || false, false);
@@ -155,8 +155,8 @@ for (const managed of [false, true]) {
         const dns = [{ provider: 'bunny', id: 1, latitude: 51.5, longitude: -0.12, distanceKm: 12 }];
         const send = async payload => { requests.push(JSON.parse(JSON.stringify(payload))); return { data: { id: 'i-1' } }; };
         const context = vm.createContext({ clusterConfig,
-            server: { organization_id: 'tenant', host: 'tenant.test',
-                ...(managed ? { manager: { organization_id: 'platform', send } } : { workflow: { execute: send } }) },
+            server: { organizationId: 'tenant', host: 'tenant.test',
+                ...(managed ? { manager: { organizationId: 'platform', send } } : { workflow: { execute: send } }) },
             determineScaleOutTarget: async () => ({ apiId: 'cloud-api', region: 'new-region', type: 'new-vm', vCPU: 2, memoryGb: 4, dns })
         });
         vm.runInContext(`${dispatch}\n${implementation}`, context);
