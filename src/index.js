@@ -19,7 +19,6 @@
 import cluster from 'node:cluster';
 import { deleteServer, collectTerminatingServers, startServerCleanup } from './cleanup.js';
 export { deleteServer } from './cleanup.js';
-import config from '@cocreate/config';
 import { getValueFromObject, dotNotationToObject, documentSelector, serverIdentity, serverQuery } from '@cocreate/utils';
 import { getDensityTarget, selectPlacement, loadCloudProviders, loadDnsLocations } from './geoScaling.js';
 
@@ -92,23 +91,22 @@ export async function resolveClusterConfig(targetCluster) {
     if (targetCluster) dotNotationToObject(structuredClone(targetCluster), resolved);
     const clusterCloudIds = targetCluster?.clouds ?? targetCluster?.providers;
     const clusterDnsIds = targetCluster?.dns;
-    const sysConfig = await config.get('autoscaler');
+    const sysConfig = await server.config.get('autoscaler');
+    const configServer = targetCluster?._id
+        ? Object.assign(Object.create(server), { cluster_id: targetCluster._id })
+        : server;
+    const config = configServer === server ? server.config : server.config.init(configServer);
 
-    const scope = {
-        organizationId: server.organizationId,
-        server: server.host,
-        cluster: targetCluster?._id
-    };
     // Catalogs have provider keys at their root; keep DNS and clouds separate.
     const [dbConfig, clouds, dns] = await Promise.all([
-        config.query({ ...scope, type: 'autoscaler' }, server.db),
-        config.query({ ...scope, type: 'clouds' }, server.db),
-        config.query({ ...scope, type: 'dns' }, server.db)
+        config.query('autoscaler'),
+        config.query('clouds'),
+        config.query('dns')
     ]);
     if (clouds && Object.keys(clouds).length) resolved.clouds = clouds;
     if (dns && Object.keys(dns).length) resolved.dns = dns;
 
-    // The cluster is the baseline; matching configs overwrite it in query order.
+    // The cluster is the baseline; scoped server config overrides it.
     if (sysConfig) dotNotationToObject(sysConfig, resolved);
     if (dbConfig) dotNotationToObject(dbConfig, resolved);
 
@@ -496,7 +494,7 @@ export async function runWorkflow(name, targetCluster) {
         organizationId: server.organizationId,
         host: server.host,
         managedOrganization: targetCluster.managedOrganization || server.organizationId,
-        [name]: { ...targetCluster }
+        workflow: { ...targetCluster }
     };
     return server.manager?.organizationId
         ? server.manager.send(payload)
@@ -1072,7 +1070,7 @@ export async function init(serverInstance) {
     server = serverInstance;
     await loadAutoscaleConfig();
     organizationIdle = false;
-    const manager = config.get('manager') || {};
+    const manager = server.config.get('manager') || {};
     if (manager.enabled === true && manager.organizationId === server.organizationId) {
         server.on('organizationPeers', onOrganizationPeers);
     }
