@@ -22,9 +22,9 @@ test('scale-out forwards the saved cluster storage and startup script to its wor
     });
     vm.runInContext(`${extract('runWorkflow')}\n${extract('scaleOut')}`, context);
     await context.scaleOut([]);
-    assert.equal(requests[0].method, 'workflow.createOrganizationServer');
-    assert.equal(requests[0].createOrganizationServer.storage, 'storage-id');
-    assert.equal(requests[0].createOrganizationServer.startupScript, 'already rendered');
+    assert.equal(requests[0].execute, 'workflow.createOrganizationServer');
+    assert.equal(requests[0].workflow.storage, 'storage-id');
+    assert.equal(requests[0].workflow.startupScript, 'already rendered');
     assert.equal(requests[0].apikey, undefined);
     assert.deepEqual(clusterConfig, original);
 });

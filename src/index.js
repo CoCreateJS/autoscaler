@@ -58,7 +58,7 @@ export async function loadAutoscaleConfig() {
     clusterConfig = null;
     if (server.id) {
         const response = await server.db.execute({
-            method: 'db.object.read',
+            execute: 'db.object.read',
             array: 'servers',
             organizationId: server.organizationId,
             host: server.host,
@@ -68,7 +68,7 @@ export async function loadAutoscaleConfig() {
     }
     if (server.cluster_id) {
         const response = await server.db.execute({
-            method: 'db.object.read',
+            execute: 'db.object.read',
             array: 'clusters',
             organizationId: server.organizationId,
             host: server.host,
@@ -119,7 +119,7 @@ export async function resolveClusterConfig(targetCluster) {
             throw new Error(`Cluster ${type} selection must contain API IDs.`);
         }
         const response = await server.db.execute({
-            method: 'db.object.read', array: 'apis',
+            execute: 'db.object.read', array: 'apis',
             organizationId: server.organizationId, host: server.host,
             filter: { query: { type, enabled: true, ...(ids.length && { $or: ids.map(documentSelector) }) }, limit: 0 }
         });
@@ -158,7 +158,7 @@ export async function resolveClusterConfig(targetCluster) {
  */
 async function getClusterDetails(query = {}, currentSample) {
     const readResponse = await server.db.execute({
-        method: 'db.object.read',
+        execute: 'db.object.read',
         array: 'servers',
         filter: {
             query: {
@@ -176,7 +176,7 @@ async function getClusterDetails(query = {}, currentSample) {
     const activeServers = clusterServers.filter(item => item.primary.status === 'running');
     const removingServers = clusterServers.filter(item => ['draining', 'terminating'].includes(item.primary.status));
     const pendingResponse = await server.db.execute({
-        method: 'db.object.read',
+        execute: 'db.object.read',
         array: 'servers',
         filter: { query: { cluster_id: server.cluster_id, 'primary.status': 'provisioning' }, limit: 0 },
         organizationId: server.organizationId,
@@ -191,7 +191,7 @@ async function getClusterDetails(query = {}, currentSample) {
     const since = new Date(Date.now() - interval * 2).toISOString();
     const ids = activeServers.map(item => String(serverIdentity(item)));
     const telemetryResponse = ids.length ? await server.db.execute({
-        method: 'db.object.read',
+        execute: 'db.object.read',
         array: 'servers_telemetry',
         filter: {
             query: { serverId: { $in: ids }, timestamp: { $gte: since } },
@@ -492,7 +492,7 @@ export async function scaleOut(input, activeServers, coordinates) {
 export async function runWorkflow(name, targetCluster) {
     if (!targetCluster?.uuid) throw new Error('Server workflows require the saved cluster configuration.');
     const payload = {
-        method: `workflow.${name}`,
+        execute: `workflow.${name}`,
         organizationId: server.organizationId,
         host: server.host,
         managedOrganization: targetCluster.managedOrganization || server.organizationId,
@@ -650,7 +650,7 @@ function checkScaleInCapacity(snapshot, candidateId, observedAfter) {
 
 async function setPrimaryStatus(serverId, status) {
     const payload = {
-        method: 'db.object.update',
+        execute: 'db.object.update',
         array: 'servers',
         filter: { query: serverQuery(serverId), limit: 1 },
         object: {
@@ -677,7 +677,7 @@ async function sendDrain(serverId, value) {
     if (String(serverId) === String(server.id) && server.isWorker) {
         await server.state.drain(value);
     } else {
-        await server.send({ method: 'drain', server: serverId, broadcast: true, primary: false, value });
+        await server.send({ execute: 'drain', server: serverId, broadcast: true, primary: false, value });
     }
 }
 
@@ -1009,7 +1009,7 @@ async function onOrganizationPeers({ organizationId, peers } = {}) {
     if (!organizationId || organizationId === server.organizationId || !Array.isArray(peers) || peers.length) return;
     try {
         const response = await server.db.execute({
-            method: 'db.object.read', array: 'clusters', organizationId: server.organizationId, host: server.host,
+            execute: 'db.object.read', array: 'clusters', organizationId: server.organizationId, host: server.host,
             filter: { query: { type: 'organization', managedOrganization: organizationId }, limit: 1 }
         });
         if (!response || response.success === false || response.error?.length || !Array.isArray(response.object)) {
@@ -1018,7 +1018,7 @@ async function onOrganizationPeers({ organizationId, peers } = {}) {
         const cluster = response.object[0];
         if (!cluster) return;
         const organizationResponse = await server.db.execute({
-            method: 'db.object.read', array: 'organizations', organizationId: server.organizationId, host: server.host,
+            execute: 'db.object.read', array: 'organizations', organizationId: server.organizationId, host: server.host,
             filter: { query: { uuid: organizationId }, limit: 1 }
         });
         if (!organizationResponse || organizationResponse.success === false ||
@@ -1040,7 +1040,7 @@ function watchStartup(serverId) {
         if (server.state?.isShuttingDown) return;
         try {
             const response = await server.db.execute({
-                method: 'db.object.read', array: 'servers',
+                execute: 'db.object.read', array: 'servers',
                 organizationId: server.organizationId, host: server.host,
                 filter: { query: serverQuery(serverId), limit: 1 }
             });

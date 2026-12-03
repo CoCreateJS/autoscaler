@@ -161,11 +161,11 @@ for (const managed of [false, true]) {
         });
         vm.runInContext(`${dispatch}\n${implementation}`, context);
         await context.scaleOut([], []);
-        assert.equal(requests[0].method, 'workflow.createOrganizationServer');
-        assert.deepEqual(requests[0].createOrganizationServer.clouds, ['cloud-api']);
-        assert.equal(requests[0].createOrganizationServer.startupScript, 'saved');
-        assert.equal(requests[0].createOrganizationServer.deployment.region, 'new-region');
-        assert.deepEqual(requests[0].createOrganizationServer.deployment.dns, dns);
+        assert.equal(requests[0].execute, 'workflow.createOrganizationServer');
+        assert.deepEqual(requests[0].workflow.clouds, ['cloud-api']);
+        assert.equal(requests[0].workflow.startupScript, 'saved');
+        assert.equal(requests[0].workflow.deployment.region, 'new-region');
+        assert.deepEqual(requests[0].workflow.deployment.dns, dns);
         assert.deepEqual(clusterConfig, savedCluster);
         assert.equal(requests[0].createOrganizationServer.deployment.stale, undefined);
         assert.equal(requests[0].createOrganizationServer.deployment.type, 'new-vm');

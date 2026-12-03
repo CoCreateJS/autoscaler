@@ -17,7 +17,7 @@ async function setup(t, { managed = true, reject = false, networkFailures = 0, n
     const candidate = { _id: 'server-1', cluster_id: 'cluster-1', deployment: { cloud: 'cloud-id', dns: [], id: 'vm-1', region: 'region-1' } };
     const server = {
         isPrimary: true, id: 'server-1', organizationId: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1',
-        db: { execute: async request => { order.push(request.method); inventoryWrites.push(plain(request.object)); return { object: [request.object] }; } },
+        db: { execute: async request => { order.push(request.execute); inventoryWrites.push(plain(request.object)); return { object: [request.object] }; } },
         state: { shutdown: payload => { order.push('shutdown'); calls.push({ shutdown: plain(payload) }); } },
         fetch: (await import('../../cluster/src/fetch.js')).default,
         workflow: { execute: async request => {
@@ -69,7 +69,7 @@ for (const action of ['scaleOut', 'scaleIn']) {
         assert.equal(outer.url, 'https://parent.test');
         assert.equal(outer.options.headers.Authorization, 'Bearer test-only-management-key');
         const name = action === 'scaleOut' ? 'createOrganizationServer' : 'deleteOrganizationServer';
-        assert.equal(inner.method, `workflow.${name}`);
+        assert.equal(inner.execute, `workflow.${name}`);
         assert.equal(inner.organizationId, 'parent');
         assert.equal(inner.managedOrganization, 'tenant');
         assert.equal(inner[name]._id, 'cluster-1');
@@ -89,7 +89,7 @@ for (const action of ['scaleOut', 'scaleIn']) {
     test(`unmanaged ${action} uses local workflow dispatch`, async t => {
         const { context, calls, order } = await setup(t, { managed: false });
         await context[action](action === 'scaleOut' ? [] : undefined);
-        assert.equal(calls[0].method, action === 'scaleOut' ? 'workflow.createOrganizationServer' : 'workflow.deleteOrganizationServer');
+        assert.equal(calls[0].execute, action === 'scaleOut' ? 'workflow.createOrganizationServer' : 'workflow.deleteOrganizationServer');
         assert.equal(calls[0].organizationId, 'tenant');
         if (action === 'scaleIn') {
             assert.ok(order.indexOf('terminating') < order.indexOf('send'));
@@ -127,7 +127,7 @@ test('AutoScaler writes removal status to primary.status without replacing the p
     const context = vm.createContext({ server });
     vm.runInContext(source.slice(start, end), context);
     await context.setPrimaryStatus('server-1', 'terminating');
-    assert.deepEqual(writes, [{ method: 'db.object.update', array: 'servers', object: {
+    assert.deepEqual(writes, [{ execute: 'db.object.update', array: 'servers', object: {
         _id: 'server-1', 'primary.status': 'terminating'
     }, organizationId: 'tenant', host: 'tenant.test' }]);
 });

@@ -21,7 +21,7 @@ function setup(managed = false) {
         db: { execute: async request => {
             calls.push(request);
             if (request.array === 'clusters') return { object: [{ _id: 'cluster', clouds: [] }] };
-            if (request.method === 'db.object.read') {
+            if (request.execute === 'db.object.read') {
                 const query = request.filter.query;
                 return { object: [...records.values()].filter(record => query._id ? record._id === query._id :
                     record.cluster_id === query.cluster_id && record.primary.status === query['primary.status']) };
@@ -45,7 +45,7 @@ test('sweep deletes only its own terminating inventory and does not reread each 
     const { server, records, calls } = setup();
     await collectTerminatingServers(server);
     assert.deepEqual([...records.keys()], ['failed', 'running', 'provisioning', 'other']);
-    assert.deepEqual(calls.map(call => call.method), ['db.object.read', 'db.object.delete']);
+    assert.deepEqual(calls.map(call => call.execute), ['db.object.read', 'db.object.delete']);
     assert.deepEqual(calls[0].filter.query, { cluster_id: 'cluster', 'primary.status': 'terminating' });
     assert.equal(calls[1].organizationId, 'tenant');
 });
@@ -55,9 +55,9 @@ test('managed local deletion also asks Manager to delete its copy; duplicate del
     await deleteServer(server, 'terminating');
     await deleteServer(server, 'terminating');
     assert.equal(calls.length, 2);
-    assert.ok(calls.every(call => call.method === 'db.object.delete'));
+    assert.ok(calls.every(call => call.execute === 'db.object.delete'));
     assert.deepEqual(mirrors, Array(2).fill({
-        method: 'db.object.delete', array: 'servers', object: [{ _id: 'terminating' }],
+        execute: 'db.object.delete', array: 'servers', object: [{ _id: 'terminating' }],
         organizationId: 'tenant', host: 'tenant.test'
     }));
 });
@@ -79,7 +79,7 @@ test('local CRUD scope resolution does not leak into the forwarded deletion enve
     };
     await deleteServer(server, 'server-id');
     assert.deepEqual(forwarded, {
-        method: 'db.object.delete', array: 'servers', object: [{ _id: 'server-id' }],
+        execute: 'db.object.delete', array: 'servers', object: [{ _id: 'server-id' }],
         organizationId: 'tenant', host: 'tenant.test'
     });
 });
@@ -91,7 +91,7 @@ test('parent cleanup deletes tenant before platform, with no status read or mirr
         notifyManager: false
     });
     assert.deepEqual(calls.map(call => call.organizationId), ['tenant', 'platform']);
-    assert.ok(calls.every(call => call.method === 'db.object.delete'));
+    assert.ok(calls.every(call => call.execute === 'db.object.delete'));
     assert.deepEqual(mirrors, []);
 });
 
@@ -132,7 +132,7 @@ test('sweep reports deletion failures and continues collecting other records', a
     const logs = [], deleted = [];
     t.mock.method(console, 'error', (...args) => logs.push(args));
     server.db.execute = async request => {
-        if (request.method === 'db.object.read') return { object: [{ _id: 'bad' }, { _id: 'good' }] };
+        if (request.execute === 'db.object.read') return { object: [{ _id: 'bad' }, { _id: 'good' }] };
         deleted.push(request.object[0]._id);
         return request.object[0]._id === 'bad' ? { error: ['Unavailable'] } : { object: [] };
     };
