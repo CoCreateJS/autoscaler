@@ -40,7 +40,7 @@ export async function collectTerminatingServers(server) {
         try { await deleteServer(server, serverIdentity(record)); }
         catch (error) {
             console.error('[@cocreate/autoscaler] Server inventory cleanup failed:', {
-                server_id: serverIdentity(record), cluster_id: server.cluster_id, error: error.message
+                serverId: serverIdentity(record), cluster_id: server.cluster_id, error: error.message
             });
         }
     }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import config from '@cocreate/config';
+import { queryData, serverQuery } from '@cocreate/utils';
 import { EventEmitter } from 'node:events';
 import { deleteServer, collectTerminatingServers } from '../src/cleanup.js';
 import { init } from '../src/index.js';
@@ -9,11 +10,11 @@ import { init } from '../src/index.js';
 function setup(managed = false) {
     const calls = [];
     const records = new Map([
-        ['terminating', { _id: 'terminating', cluster_id: 'cluster', primary: { status: 'terminating' } }],
-        ['failed', { _id: 'failed', cluster_id: 'cluster', primary: { status: 'failed' } }],
-        ['running', { _id: 'running', cluster_id: 'cluster', primary: { status: 'running' } }],
-        ['provisioning', { _id: 'provisioning', cluster_id: 'cluster', primary: { status: 'provisioning' } }],
-        ['other', { _id: 'other', cluster_id: 'other-cluster', primary: { status: 'terminating' } }]
+        ['terminating', { uuid: 'terminating', cluster_id: 'cluster', primary: { status: 'terminating' } }],
+        ['failed', { uuid: 'failed', cluster_id: 'cluster', primary: { status: 'failed' } }],
+        ['running', { uuid: 'running', cluster_id: 'cluster', primary: { status: 'running' } }],
+        ['provisioning', { uuid: 'provisioning', cluster_id: 'cluster', primary: { status: 'provisioning' } }],
+        ['other', { uuid: 'other', cluster_id: 'other-cluster', primary: { status: 'terminating' } }]
     ]);
     const server = {
         mesh: new EventEmitter(),
@@ -23,14 +24,10 @@ function setup(managed = false) {
             if (request.array === 'clusters') return { object: [{ _id: 'cluster', clouds: [] }] };
             if (request.execute === 'db.object.read') {
                 const query = request.filter.query;
-                return { object: [...records.values()].filter(record => query._id ? record._id === query._id :
-                    record.cluster_id === query.cluster_id && record.primary.status === query['primary.status']) };
+                return { object: [...records.values()].filter(record => queryData(record, query)) };
             }
-            const deleted = request.object.flatMap(({ _id }) => {
-                const record = records.get(_id);
-                records.delete(_id);
-                return record ? [record] : [];
-            });
+            const deleted = [...records.values()].filter(record => queryData(record, request.filter.query));
+            for (const record of deleted) records.delete(record.uuid);
             return { object: deleted };
         } }
     };
@@ -57,7 +54,7 @@ test('managed local deletion also asks Manager to delete its copy; duplicate del
     assert.equal(calls.length, 2);
     assert.ok(calls.every(call => call.execute === 'db.object.delete'));
     assert.deepEqual(mirrors, Array(2).fill({
-        execute: 'db.object.delete', array: 'servers', object: [{ _id: 'terminating' }],
+        execute: 'db.object.delete', array: 'servers', object: [{ uuid: 'terminating' }],
         organizationId: 'tenant', host: 'tenant.test'
     }));
 });
@@ -79,7 +76,7 @@ test('local CRUD scope resolution does not leak into the forwarded deletion enve
     };
     await deleteServer(server, 'server-id');
     assert.deepEqual(forwarded, {
-        execute: 'db.object.delete', array: 'servers', object: [{ _id: 'server-id' }],
+        execute: 'db.object.delete', array: 'servers', filter: { query: serverQuery('server-id'), limit: 1 },
         organizationId: 'tenant', host: 'tenant.test'
     });
 });
@@ -132,9 +129,10 @@ test('sweep reports deletion failures and continues collecting other records', a
     const logs = [], deleted = [];
     t.mock.method(console, 'error', (...args) => logs.push(args));
     server.db.execute = async request => {
-        if (request.execute === 'db.object.read') return { object: [{ _id: 'bad' }, { _id: 'good' }] };
-        deleted.push(request.object[0]._id);
-        return request.object[0]._id === 'bad' ? { error: ['Unavailable'] } : { object: [] };
+        if (request.execute === 'db.object.read') return { object: [{ uuid: 'bad' }, { uuid: 'good' }] };
+        const id = request.filter.query.uuid;
+        deleted.push(id);
+        return id === 'bad' ? { error: ['Unavailable'] } : { object: [] };
     };
     await collectTerminatingServers(server);
     assert.deepEqual(deleted, ['bad', 'good']);

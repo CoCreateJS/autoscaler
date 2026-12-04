@@ -24,7 +24,7 @@ async function setup(t, { managed = false, missing = false, readError = false, l
         clouds: ['tenant-cloud'], vertical: { enabled: true, min: { vCPU: 2, memoryGb: 4 },
             max: { vCPU: 8, memoryGb: 16 }, maxNodesPerTier: 2 } };
     const original = structuredClone(saved), requests = [], calls = [];
-    const dispatch = async payload => { calls.push(payload); return { data: { id: 'i-first', server: { _id: 'new-node' } } }; };
+    const dispatch = async payload => { calls.push(payload); return { data: { id: 'i-first', server: { uuid: 'new-node' } } }; };
     const server = Object.assign(new EventEmitter(), {
         id: 'node', organizationId: managed ? 'tenant' : 'platform', host: managed ? 'tenant.test' : 'platform.test', isPrimary: true,
         ...(managed && { manager: { organizationId: 'platform', send: dispatch } }),
@@ -80,7 +80,7 @@ for (const managed of [false, true]) {
 test('nonempty peers and the local organization do not launch a first node', async t => {
     const { server, calls } = await setup(t);
     const handler = server.listeners('organizationPeers')[0];
-    await handler({ organizationId: 'tenant', peers: [{ _id: 'existing' }] });
+    await handler({ organizationId: 'tenant', peers: [{ uuid: 'existing' }] });
     await handler({ organizationId: 'platform', peers: [] });
     assert.deepEqual(calls, []);
 });

@@ -665,7 +665,7 @@ async function setPrimaryStatus(serverId, status) {
         try { await server.manager.send({ ...payload, object: { ...payload.object, cluster_id: server.cluster_id } }); }
         catch (error) {
             console.error('[@cocreate/autoscaler] Unable to mirror server status to its manager:', {
-                server_id: serverId, status, error_code: error?.cause?.code || error?.code || error?.name
+                serverId: serverId, status, error_code: error?.cause?.code || error?.code || error?.name
             });
         }
     }
@@ -752,7 +752,7 @@ export async function scaleIn(targetServer, options) {
         deployment: {
             cloud: apiId, region, type: candidateServer.deployment?.type,
             dns: candidateServer.deployment?.dns || [],
-            server_id: serverIdentity(candidateServer), id: deploymentId
+            serverId: serverIdentity(candidateServer), id: deploymentId
         }
     };
 
@@ -775,7 +775,7 @@ export async function scaleIn(targetServer, options) {
         if (!observed?.ok) throw new Error(observed?.reason || 'Scale-in capacity check failed.');
     } catch (error) {
         console.error('[@cocreate/autoscaler] Scale-in failed; platform notification pending:', {
-            server_id: serverIdentity(candidateServer), cluster_id: server.cluster_id,
+            serverId: serverIdentity(candidateServer), cluster_id: server.cluster_id,
             error_code: error?.cause?.code || error?.code || error?.name
         });
         if (draining) {
@@ -810,7 +810,7 @@ export async function scaleIn(targetServer, options) {
                     'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code) || ['TimeoutError', 'AbortError'].includes(error?.name);
                 if (!networkError || attempt === 1) throw error;
                 console.error('[@cocreate/autoscaler] Termination network error; retrying:', {
-                    server_id: serverIdentity(candidateServer), error_code: code || error.name
+                    serverId: serverIdentity(candidateServer), error_code: code || error.name
                 });
                 await new Promise(resolve => setTimeout(resolve, 1000));
             }
@@ -823,7 +823,7 @@ export async function scaleIn(targetServer, options) {
         terminationError = error;
         // TODO: Notify the platform about failed termination, including exhausted network retries.
         console.error('[@cocreate/autoscaler] Termination failed; platform notification pending:', {
-            server_id: serverIdentity(candidateServer), cluster_id: server.cluster_id,
+            serverId: serverIdentity(candidateServer), cluster_id: server.cluster_id,
             error_code: error?.cause?.code || error?.code || error?.name
         });
     }

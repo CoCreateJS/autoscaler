@@ -14,7 +14,7 @@ async function setup(t, { managed = true, reject = false, networkFailures = 0, n
     t.mock.method(config, 'get', () => managed ? { organizationId: 'parent', host: 'parent.test', apiKey: 'test-only-management-key' } : undefined);
     t.mock.method(config, 'query', async () => undefined);
     const calls = [], order = [], inventoryWrites = [];
-    const candidate = { _id: 'server-1', cluster_id: 'cluster-1', deployment: { cloud: 'cloud-id', dns: [], id: 'vm-1', region: 'region-1' } };
+    const candidate = { uuid: 'server-1', cluster_id: 'cluster-1', deployment: { cloud: 'cloud-id', dns: [], id: 'vm-1', region: 'region-1' } };
     const server = {
         isPrimary: true, id: 'server-1', organizationId: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1',
         db: { execute: async request => { order.push(request.execute); inventoryWrites.push(plain(request.object)); return { object: [request.object] }; } },
@@ -74,7 +74,7 @@ for (const action of ['scaleOut', 'scaleIn']) {
         assert.equal(inner.managedOrganization, 'tenant');
         assert.equal(inner[name]._id, 'cluster-1');
         if (action === 'scaleIn') {
-            assert.equal(inner[name].deployment.server_id, 'server-1');
+            assert.equal(inner[name].deployment.serverId, 'server-1');
             assert.equal(inner[name].deployment.id, 'vm-1');
             assert.ok(order.indexOf('drain:true') < order.indexOf('send'));
             assert.equal(order.filter(item => item === 'capacity').length, 2);
