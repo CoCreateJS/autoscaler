@@ -1,3 +1,22 @@
+# [3.0.0](https://github.com/CoCreateJS/autoscaler/compare/v2.1.2...v3.0.0) (2026-12-04)
+
+
+* feat!: use camelCase identity fields ([8ca7098](https://github.com/CoCreateJS/autoscaler/commit/8ca709836a2dfbd5acb6fa8445ece5ab2246b3db))
+
+
+### Bug Fixes
+
+* align CRUD methods with DB namespace ([19d4410](https://github.com/CoCreateJS/autoscaler/commit/19d4410bdc61001cb2576a02aacbdf7f1e8b1bb6))
+* **autoscaler:** align cleanup and workflow state ([f31dbbb](https://github.com/CoCreateJS/autoscaler/commit/f31dbbb8ebe8fdcd6f8119ae320a2f96b16eeab6))
+* **autoscaler:** read current telemetry shape ([534cb59](https://github.com/CoCreateJS/autoscaler/commit/534cb5920d82e4ff9921cd29e0012337418934f9))
+* keep manager configuration out of server inventory ([1d6a01d](https://github.com/CoCreateJS/autoscaler/commit/1d6a01dc4e140679691bce268a5f33b2f6dd1c62))
+* standardize execute database payloads ([3953de9](https://github.com/CoCreateJS/autoscaler/commit/3953de9ddaaae4db2f5388f83db64ba6bcca9636))
+
+
+### BREAKING CHANGES
+
+* Replace organization_id and user_id contracts with organizationId and userId.
+
 ## [2.1.2](https://github.com/CoCreateJS/autoscaler/compare/v2.1.1...v2.1.2) (2026-11-07)
 
 
