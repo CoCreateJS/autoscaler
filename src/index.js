@@ -494,7 +494,7 @@ export async function runWorkflow(name, targetCluster) {
         organizationId: server.organizationId,
         host: server.host,
         managedOrganization: targetCluster.managedOrganization || server.organizationId,
-        workflow: { ...targetCluster }
+        [name]: { ...targetCluster }
     };
     return server.manager?.organizationId
         ? server.manager.send(payload)

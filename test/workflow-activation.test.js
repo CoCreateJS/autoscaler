@@ -50,7 +50,7 @@ test('organizationPeers generates the first deployment from organization coordin
     await server.listeners('organizationPeers')[0]({ organizationId: 'tenant', peers: [] });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].execute, 'workflow.createOrganizationServer');
-    assert.deepEqual(calls[0].workflow, { ...original, deployment: {
+    assert.deepEqual(calls[0].createOrganizationServer, { ...original, deployment: {
         cloud: 'tenant-cloud', region: 'near-pop', type: 'small', vCPU: 2, memoryGb: 4,
         dns: [{ id: 'pop', apiId: 'bunny-api', provider: 'bunny', latitude: 0, longitude: 10, distanceKm: 1112 }],
         location: { latitude: 0, longitude: 11 }
