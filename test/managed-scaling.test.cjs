@@ -19,7 +19,7 @@ async function setup(t, { managed = true, reject = false, networkFailures = 0, n
         isPrimary: true, id: 'server-1', organizationId: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1',
         db: { execute: async request => { order.push(request.execute); inventoryWrites.push(plain(request.object)); return { object: [request.object] }; } },
         state: { shutdown: payload => { order.push('shutdown'); calls.push({ shutdown: plain(payload) }); } },
-        fetch: (await import('../../cluster/src/fetch.js')).default,
+        fetch: (await import('@cocreate/fetch')).default,
         workflow: { execute: async request => {
             order.push('send'); calls.push(plain(request));
             if (reject) throw new Error('transport failed');
