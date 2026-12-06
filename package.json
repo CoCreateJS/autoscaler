@@ -1,19 +1,28 @@
 {
   "name": "@cocreate/autoscaler",
   "version": "3.0.0",
-  "description": "Peer-to-peer autoscaling engine for CoCreate Server. Executes autonomous horizontal and vertical multi-cloud adjustments driven by real-time tenant telemetry.",
+  "description": "Telemetry-driven, cloud-agnostic infrastructure orchestration for distributed applications. Automates horizontal and vertical autoscaling, multi-cloud provisioning, load balancing and graceful CoCreate server lifecycle operations.",
   "keywords": [
-    "cocreate",
-    "cocreate-server",
+    "cocreatejs",
+    "javascript",
+    "nodejs",
     "autoscaler",
-    "cluster-orchestration",
-    "p2p-replication",
-    "decentralized-scaling",
-    "cloud-native",
+    "autoscaling",
+    "autonomous",
+    "multi-cloud",
+    "cloud-agnostic",
+    "infrastructure",
+    "orchestration",
+    "cluster",
+    "telemetry",
+    "provisioning",
+    "load-balancing",
+    "distributed-systems",
     "self-healing",
-    "cooperative-draining",
-    "multi-cloud-adapter",
-    "telemetry-driven"
+    "telemetry-driven",
+    "control-plane",
+    "platform-engineering",
+    "elasticity"
   ],
   "publishConfig": {
     "access": "public"
