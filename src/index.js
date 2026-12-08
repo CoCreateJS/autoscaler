@@ -20,7 +20,8 @@ import cluster from 'node:cluster';
 import { deleteServer, collectTerminatingServers, startServerCleanup } from './cleanup.js';
 export { deleteServer } from './cleanup.js';
 import { getValueFromObject, dotNotationToObject, documentSelector, serverIdentity, serverQuery } from '@cocreate/utils';
-import { getDensityTarget, selectPlacement, loadCloudProviders, loadDnsLocations } from './geoScaling.js';
+import { findNearestCloudRegion, loadCloudProviders } from './geoScaling.js';
+import { selectClientLocation } from './clientPlacement.js';
 
 // Guard clause verification to ensure cluster API abstraction integrity
 const isPrimary = cluster.isPrimary;
@@ -90,21 +91,17 @@ export async function resolveClusterConfig(targetCluster) {
     const resolved = {};
     if (targetCluster) dotNotationToObject(structuredClone(targetCluster), resolved);
     const clusterCloudIds = targetCluster?.clouds ?? targetCluster?.providers;
-    const clusterDnsIds = targetCluster?.dns;
     const sysConfig = await server.config.get('autoscaler');
     const configServer = targetCluster?._id
         ? Object.assign(Object.create(server), { cluster_id: targetCluster._id })
         : server;
     const config = configServer === server ? server.config : server.config.init(configServer);
 
-    // Catalogs have provider keys at their root; keep DNS and clouds separate.
-    const [dbConfig, clouds, dns] = await Promise.all([
+    const [dbConfig, clouds] = await Promise.all([
         config.query('autoscaler'),
-        config.query('clouds'),
-        config.query('dns')
+        config.query('clouds')
     ]);
     if (clouds && Object.keys(clouds).length) resolved.clouds = clouds;
-    if (dns && Object.keys(dns).length) resolved.dns = dns;
 
     // The cluster is the baseline; scoped server config overrides it.
     if (sysConfig) dotNotationToObject(sysConfig, resolved);
@@ -127,22 +124,7 @@ export async function resolveClusterConfig(targetCluster) {
         }
         return response.object;
     };
-    const [clusterApis, dnsApis] = await Promise.all([
-        readApis('cloud', clusterCloudIds), readApis('dns', clusterDnsIds)
-    ]);
-    const dnsCatalog = resolved.dns;
-    // Catalogs describe provider POPs; API records determine which connections may use them.
-    resolved.dns = {};
-    for (const api of dnsApis) {
-        const provider = api.provider || api.name;
-        const locations = dnsCatalog?.[provider];
-        if (!Array.isArray(locations)) continue;
-        resolved.dns[provider] ||= [];
-        resolved.dns[provider].push(...locations.map(location => ({ ...location, apiId: api._id })));
-    }
-    if (clusterDnsIds?.length && !loadDnsLocations(resolved.dns).length) {
-        throw new Error('No eligible DNS locations match the cluster DNS APIs.');
-    }
+    const clusterApis = await readApis('cloud', clusterCloudIds);
     return { autoscaleConfig: resolved, allowedApis: clusterApis };
 }
 
@@ -368,49 +350,58 @@ function selectInstanceType(instances = [], targetTier) {
     throw new Error(`No configured instance satisfies ${requiredCpu} vCPU and ${requiredMem} GB memory.`);
 }
 
-/**
- * Calculates scale-out targeting details: provider, region, type, vCPU, memoryGb,
- * datacenterName, countryCode, and geo latency metadata based on client traffic distribution.
- *
- * @param {Array<Object>} clientLocations - Active client traffic distribution points
- * @param {Array<Object>} [activeServers] - Cluster snapshot, fetched when omitted
- * @returns {Promise<Object>} Target specification object calculated for scale-out
- * @public
- * @environment server
- */
-export async function determineScaleOutTarget(clientLocations, activeServers) {
+/** Choose a new location for scale-out using active clients on this node. */
+export async function determineScaleOutTarget(_input, activeServers) {
     if (!isAutoscalingEnabled()) throw new Error("Autoscaling is disabled.");
     if (!server.cluster_id) throw new Error("Autoscaling requires a cluster ID.");
-    const currentServers = (activeServers ?? (await getClusterDetails()).servers)
-        .filter(item => item.primary.status === 'running');
-    const isGeoEnabled = getValueFromObject(autoscaleConfig, 'geoScale.enabled');
-    const sheddingThreshold = getValueFromObject(autoscaleConfig, 'geoScale.sheddingThreshold');
-    if (isGeoEnabled === true && !Number.isFinite(Number(sheddingThreshold))) {
-        throw new Error('Geographic scaling requires a configured shedding threshold.');
-    }
-    const density = getDensityTarget(clientLocations, {
-        geoScaleByContinent: isGeoEnabled, sheddingThreshold,
-        existingNodes: currentServers.map(item => ({
-            continent: item.deployment?.location?.continent || item.deployment?.continent
-        }))
+    const currentServers = activeServers ?? (await getClusterDetails()).servers;
+    const current = currentServers.find(item => String(serverIdentity(item)) === String(server.id)) ?? server;
+    const deployment = current.deployment ?? server.deployment ?? {};
+    const apiId = deployment.cloud ?? current.cloud ?? deployment.api_id ?? current.api_id;
+    const provider = allowedApis.find(api => apiId != null && [api._id, api.uuid].some(id => String(id) === String(apiId)))?.provider ??
+        deployment.providerType ?? current.providerType ?? deployment.provider ?? current.provider;
+    if (!provider) throw new Error('Scale-out requires the current cloud provider for redundancy.');
+    const catalogLocation = loadCloudProviders(autoscaleConfig).find(item =>
+        item.provider === provider && item.region === deployment.region);
+    const location = {
+        latitude: catalogLocation?.lat,
+        longitude: catalogLocation?.lng,
+        countryCode: catalogLocation?.countryCode,
+        region: catalogLocation?.province,
+        city: catalogLocation?.city,
+        ...deployment.location
+    };
+    const policy = getValueFromObject(autoscaleConfig, 'geoScale') || {};
+    const demand = policy.enabled === false ? null : await selectClientLocation(server, location, policy);
+    return determineDeployment(demand?.coordinates ?? location, currentServers, {
+        autoscaleConfig, allowedApis, excludedProvider: provider, demand
     });
-    const target = await determineDeployment(density?.targetCentroid, currentServers);
-    return { ...density, ...target };
 }
 
 /** Generate a deployment from coordinates using the target cluster's resolved configuration. */
 export async function determineDeployment(coordinates, activeServers = [], configuration = { autoscaleConfig, allowedApis }) {
-    const { autoscaleConfig: placementConfig, allowedApis: clusterApis } = configuration;
+    const { autoscaleConfig: placementConfig, allowedApis: clusterApis, excludedProvider, demand } = configuration;
     if (!clusterApis.length) throw new Error('Autoscaling requires enabled cloud APIs in cluster clouds.');
     const regions = loadCloudProviders(placementConfig);
-    const cloudProviders = clusterApis.flatMap(api =>
+    const eligibleApis = excludedProvider ? clusterApis.filter(api =>
+        ![api.provider, api.name].some(value => value?.toLowerCase() === excludedProvider.toLowerCase())
+    ) : clusterApis;
+    if (!eligibleApis.length) throw new Error('No alternate cloud provider is enabled for scale-out.');
+    const cloudProviders = eligibleApis.flatMap(api =>
         regions.filter(region => region.provider === api.provider).map(region => ({
             ...region, provider: api.name, providerType: api.provider, apiId: api._id
         }))
     );
     const currentServers = activeServers.filter(item => item.primary.status === 'running');
-    const geoTarget = selectPlacement(coordinates, { cloudProviders, autoscaleConfig: placementConfig });
-    const cloudRegion = geoTarget?.nearestCloudRegion;
+    const inCountry = demand && cloudProviders.filter(item =>
+        item.countryCode?.toUpperCase() === demand.countryCode);
+    const inArea = inCountry?.length && inCountry.filter(item =>
+        demand.level === 'region' ? item.province?.toUpperCase() === demand.name :
+            demand.level === 'city' ? item.city?.toUpperCase() === demand.name : true);
+    const candidates = inArea?.length ? inArea : inCountry?.length ? inCountry : cloudProviders;
+    const cloudRegion = findNearestCloudRegion(coordinates?.latitude, coordinates?.longitude, {
+        cloudProviders: candidates
+    });
     if (!cloudRegion) throw new Error('No configured region matches the enabled cluster providers.');
     const provider = cloudRegion.provider;
     const providerType = cloudRegion.providerType;
@@ -447,7 +438,7 @@ export async function determineDeployment(coordinates, activeServers = [], confi
         countryCode: cloudRegion.countryCode,
         coordinates: cloudRegion.coordinates,
         distanceKm: cloudRegion.distanceKm,
-        dns: geoTarget.dns,
+        ...(demand && { demand }),
         timestamp: Date.now()
     };
 
@@ -460,7 +451,7 @@ export async function determineDeployment(coordinates, activeServers = [], confi
  * Chooses the current deployment, then sends the saved cluster to the common
  * provisioning workflow locally or through the upstream manager transport.
  *
- * @param {Array<Object>|Object} input - Client locations to calculate density, or the target cluster
+ * @param {Array<Object>|Object} input - Empty array for the current cluster, or a saved target cluster
  * @param {Array<Object>} [activeServers] - Cluster snapshot, fetched when omitted
  * @param {Object} [coordinates] - Organization location when input is a target cluster
  * @returns {Promise<Object>} API execution result payload
@@ -475,7 +466,7 @@ export async function scaleOut(input, activeServers, coordinates) {
         : await determineDeployment(coordinates, activeServers || [], await resolveClusterConfig(targetCluster));
     const deployment = {
         cloud: target.apiId, region: target.region, type: target.type,
-        vCPU: target.vCPU, memoryGb: target.memoryGb, dns: target.dns,
+        vCPU: target.vCPU, memoryGb: target.memoryGb,
         location: target.coordinates
     };
     const response = await runWorkflow('createOrganizationServer', { ...targetCluster, deployment });
@@ -858,30 +849,6 @@ function isScaleInCoordinator(snapshot, policy) {
     return eligible.map(item => String(serverIdentity(item))).sort()[0] === String(server.id);
 }
 
-function placementLocations(sample) {
-    const clients = sample.custom?.clientLocations;
-    if (Array.isArray(clients) && clients.length) return clients;
-
-    // A server location is a fallback until client geography is supplied by telemetry.
-    const location = server.deployment?.location || {};
-    if (Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude))) {
-        return [{
-            latitude: Number(location.latitude),
-            longitude: Number(location.longitude),
-            continent: location.continent,
-            count: 1
-        }];
-    }
-    const firstRegion = loadCloudProviders(autoscaleConfig).find(region =>
-        allowedApis.some(api => api.provider === region.provider)
-    );
-    return firstRegion ? [{
-        latitude: firstRegion.lat,
-        longitude: firstRegion.lng,
-        count: 1
-    }] : [];
-}
-
 /** Evaluate local flushes first. Only a sustained local signal reads peer telemetry.  * @private
  * @environment server
  */
@@ -962,7 +929,7 @@ async function onTelemetry(message) {
             // Only one active node attempts to repair the cluster floor.
             if (canAdd && !clusterData.pendingCount && floorLeader &&
                 Date.now() - lastActionAt >= cooldownMs) {
-                await scaleOut(placementLocations(sample), clusterData.servers);
+                await scaleOut([], clusterData.servers);
                 lastActionAt = Date.now();
             }
             return;
@@ -981,7 +948,7 @@ async function onTelemetry(message) {
             streak.out >= outFlushes &&
             (thresholdReached(clusterData.avgCpu, outPolicy.cpuThreshold) ||
                 thresholdReached(clusterData.avgMemory, outPolicy.memoryThreshold))) {
-            await scaleOut(placementLocations(sample), clusterData.servers);
+            await scaleOut([], clusterData.servers);
             lastActionAt = Date.now();
             workerStreaks.clear();
         } else if (Date.now() - lastActionAt >= cooldownMs &&
@@ -1002,7 +969,7 @@ async function onTelemetry(message) {
     }
 }
 
-/** Place the first node using the organization location instead of traffic density. */
+/** Place the first node using the organization location. */
 async function onOrganizationPeers({ organizationId, peers } = {}) {
     if (!organizationId || organizationId === server.organizationId || !Array.isArray(peers) || peers.length) return;
     try {

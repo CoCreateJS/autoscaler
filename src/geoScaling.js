@@ -68,6 +68,8 @@ export function loadCloudProviders(autoscaleConfigOrClouds = null) {
                             region: reg.region,
                             datacenterName: reg.name || reg.datacenterName,
                             countryCode: reg.country || reg.countryCode,
+                            city: reg.city,
+                            province: reg.state || reg.province,
                             lat: reg.lat,
                             lng: reg.lng,
                             instances: Array.isArray(instances) ? instances : [],
@@ -108,53 +110,6 @@ export function calculateHaversineDistance(latitude1, longitude1, latitude2, lon
     return R * c;
 }
 
-/** Flatten normalized DNS catalogs while retaining provider and location identity. */
-export function loadDnsLocations(dns = {}) {
-    if (!dns || typeof dns !== 'object' || Array.isArray(dns)) return [];
-    return Object.entries(dns).flatMap(([provider, locations]) =>
-        locations.filter(location => location.enabled !== false &&
-            location.allowLatencyRouting !== false &&
-            Number.isFinite(location.latitude) && Number.isFinite(location.longitude))
-            .map(location => ({ ...location, provider }))
-    );
-}
-
-/** Select one POP per DNS connection (or provider for raw catalogs) and order them by their exact distance from demand. */
-export function findNearestDnsLocations(latitude, longitude, locations) {
-    const nearestByProvider = new Map();
-    for (const location of locations) {
-        const distance = calculateHaversineDistance(latitude, longitude, location.latitude, location.longitude);
-        const connection = location.apiId || location.provider;
-        const nearest = nearestByProvider.get(connection);
-        if (!nearest || distance < nearest.distance) {
-            nearestByProvider.set(connection, { location, distance });
-        }
-    }
-    return [...nearestByProvider.values()]
-        .sort((a, b) => a.distance - b.distance)
-        .map(({ location, distance }) => ({ ...location, distanceKm: Math.round(distance) }));
-}
-
-export function selectPlacement(coordinates, options = {}) {
-    if (!coordinates || !Number.isFinite(coordinates.latitude) || !Number.isFinite(coordinates.longitude) ||
-        Math.abs(coordinates.latitude) > 90 || Math.abs(coordinates.longitude) > 180) {
-        throw new Error("Placement requires valid latitude and longitude.");
-    }
-    const centroid = coordinates;
-    const cloudProviders = options.cloudProviders || loadCloudProviders(options.autoscaleConfig || options.clouds || options);
-    const dnsLocations = loadDnsLocations(options.autoscaleConfig?.dns);
-    const dns = centroid
-        ? findNearestDnsLocations(centroid.latitude, centroid.longitude, dnsLocations)
-        : [];
-    const origin = dns[0] || centroid;
-    const nearestCloudRegion = origin ? findNearestCloudRegion(origin.latitude, origin.longitude, {
-        providers: options.providers,
-        cloudProviders,
-        autoscaleConfig: options.autoscaleConfig
-    }) : null;
-    return { dns, nearestCloudRegion };
-}
-
 /**
  * Finds the nearest cloud datacenter region across active cloud providers
  * to a target latitude/longitude centroid, returning region metadata and instance catalog.
@@ -193,7 +148,13 @@ export function findNearestCloudRegion(targetLatitude, targetLongitude, options 
                 region: loc.region,
                 datacenterName: loc.datacenterName,
                 countryCode: loc.countryCode,
-                coordinates: { latitude: loc.lat, longitude: loc.lng },
+                coordinates: {
+                    latitude: loc.lat,
+                    longitude: loc.lng,
+                    ...(loc.countryCode && { countryCode: loc.countryCode }),
+                    ...(loc.province && { region: loc.province }),
+                    ...(loc.city && { city: loc.city })
+                },
                 distanceKm: Math.round(distance),
                 instances: loc.instances || [],
                 endpoints: loc.endpoints || {}
@@ -203,151 +164,3 @@ export function findNearestCloudRegion(targetLatitude, targetLongitude, options 
 
     return nearestMatch;
 }
-
-/**
- * Calculates weighted geographic centroid across location points using 3D spherical vector conversion.
- * 
- * @param {Array<Object>} clients - Array of { latitude, longitude, count }
- * @returns {Object|null} Calculated centroid coordinates { latitude, longitude, totalWeight }
- */
-export function calculateWeightedCentroid(clients) {
-    if (!clients || clients.length === 0) return null;
-
-    let totalWeight = 0;
-    let xSum = 0;
-    let ySum = 0;
-    let zSum = 0;
-
-    for (const loc of clients) {
-        if (loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number') {
-            const weight = typeof loc.count === 'number' ? loc.count : 1;
-            
-            // Convert Latitude and Longitude to Radians
-            const latRad = (loc.latitude * Math.PI) / 180;
-            const lngRad = (loc.longitude * Math.PI) / 180;
-
-            // Convert to 3D Cartesian coordinates on unit sphere
-            xSum += Math.cos(latRad) * Math.cos(lngRad) * weight;
-            ySum += Math.cos(latRad) * Math.sin(lngRad) * weight;
-            zSum += Math.sin(latRad) * weight;
-
-            totalWeight += weight;
-        }
-    }
-
-    if (totalWeight === 0) return null;
-
-    // Weighted average 3D vector
-    const xAvg = xSum / totalWeight;
-    const yAvg = ySum / totalWeight;
-    const zAvg = zSum / totalWeight;
-
-    // Convert 3D Cartesian coordinates back to spherical Latitude and Longitude
-    const hyp = Math.sqrt(xAvg * xAvg + yAvg * yAvg);
-    const latitude = (Math.atan2(zAvg, hyp) * 180) / Math.PI;
-    const longitude = (Math.atan2(yAvg, xAvg) * 180) / Math.PI;
-
-    return {
-        latitude,
-        longitude,
-        totalWeight
-    };
-}
-
-/**
- * Calculates demand coordinates independently of dns and cloud catalogs.
- * Applies optional continent-based load shedding before calculating the centroid.
- * 
- * @param {Array<Object>} clients - Active client instances or location distribution map
- * @param {Object} [options] - Configuration options passed from Autoscaler
- * @returns {Object|null} Target centroid and demand distribution metadata
- */
-export function getDensityTarget(clients, options = {}) {
-    if (!clients || clients.length === 0) {
-        console.log("[@cocreate/autoscaler] [GEO-SCALING] No active client location data provided.");
-        return null;
-    }
-
-    const totalActiveClients = clients.reduce((sum, item) => sum + (item.count || 1), 0);
-
-    // 1. GLOBAL SCALING MODE (Default behavior if continent scaling is disabled)
-    if (!options.geoScaleByContinent) {
-        const globalCentroid = calculateWeightedCentroid(clients);
-
-        return {
-            geoScaleByContinent: false,
-            targetCentroid: globalCentroid,
-            totalActiveClients,
-            timestamp: Date.now()
-        };
-    }
-
-    // 2. CONTINENT-BASED SCALING MODE
-    const continentMap = {};
-
-    // Group clients and aggregate weights per continent
-    for (const client of clients) {
-        const continent = client.continent || 'UNKNOWN';
-        if (!continentMap[continent]) {
-            continentMap[continent] = { continent, weight: 0, clients: [] };
-        }
-        continentMap[continent].weight += (client.count || 1);
-        continentMap[continent].clients.push(client);
-    }
-
-    // Convert map to array and order by weight (highest traffic first)
-    const orderedContinents = Object.values(continentMap).sort((a, b) => b.weight - a.weight);
-
-    const existingNodes = options.existingNodes || [];
-    const activeContinents = existingNodes.map(node => node.continent);
-    const sheddingThresholdPct = options.sheddingThreshold || 0;
-
-    let targetContinentData = null;
-    let isSheddingTarget = false;
-
-    // Find the first continent that DOES NOT have a server but MEETS the shedding threshold
-    for (const cont of orderedContinents) {
-        const percentage = (cont.weight / totalActiveClients) * 100;
-        const hasServer = activeContinents.includes(cont.continent);
-
-        if (!hasServer && percentage >= sheddingThresholdPct) {
-            targetContinentData = cont;
-            isSheddingTarget = true;
-            console.log(`[@cocreate/autoscaler] [GEO-SCALING] [SHEDDING TRIGGERED] Targeting new continent [${cont.continent}] representing ${percentage.toFixed(1)}% of total load.`);
-            break;
-        }
-    }
-
-    // Fallback: If all regions already have servers or thresholds aren't met,
-    // fallback to the continent with the absolute highest weight (the first item).
-    if (!targetContinentData) {
-        targetContinentData = orderedContinents[0];
-    }
-
-    // Calculate centroid strictly using the clients from the targeted continent
-    const regionalCentroid = calculateWeightedCentroid(targetContinentData.clients);
-
-    return {
-        geoScaleByContinent: true,
-        targetContinent: targetContinentData.continent,
-        isSheddingTarget,
-        targetPercentage: parseFloat(((targetContinentData.weight / totalActiveClients) * 100).toFixed(1)),
-        orderedContinents: orderedContinents.map(c => ({
-            continent: c.continent,
-            weight: c.weight,
-            percentage: parseFloat(((c.weight / totalActiveClients) * 100).toFixed(1))
-        })),
-        targetCentroid: regionalCentroid,
-        totalActiveClients,
-        timestamp: Date.now()
-    };
-}
-
-/** Resolve density first, then pass only its coordinates to placement. */
-export function getCloudProvider(clients, options = {}) {
-    const density = getDensityTarget(clients, options);
-    if (!density?.targetCentroid) return null;
-    return { ...density, ...selectPlacement(density.targetCentroid, options) };
-}
-
-export default getCloudProvider;

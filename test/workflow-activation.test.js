@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
-import config from '@cocreate/config';
 import { init } from '../src/index.js';
 
 async function setup(t, { managed = false, missing = false, readError = false, location = { latitude: 0, longitude: 0 } } = {}) {
@@ -9,33 +8,37 @@ async function setup(t, { managed = false, missing = false, readError = false, l
     t.mock.method(console, 'log', () => {});
     const errors = [];
     t.mock.method(console, 'error', (...args) => errors.push(args));
-    t.mock.method(config, 'get', key => key === 'manager' ? { organizationId: 'platform', enabled: true } : undefined);
     const instances = [{ name: 'small', vCPU: 2, memoryGb: 4, default: true }];
     const scopes = [];
-    t.mock.method(config, 'query', async scope => {
+    const scopedQuery = runtime => async type => {
+        const scope = { type, cluster: runtime.cluster_id, organizationId: runtime.organizationId };
         scopes.push(scope);
         if (scope.type === 'clouds') return { aws: { instances, regions: [
             { region: 'near-demand', lat: 0, lng: 1 }, { region: 'near-pop', lat: 0, lng: 11 }
         ] } };
-        if (scope.type === 'dns') return { bunny: [{ id: 'pop', latitude: 0, longitude: 10 }] };
         return {};
-    });
+    };
+    const config = {
+        get: key => key === 'manager' ? { organizationId: 'platform', enabled: true } : undefined,
+        query: scopedQuery({ organizationId: 'platform' }),
+        init: runtime => ({ query: scopedQuery(runtime) })
+    };
     const saved = { _id: 'tenant-cluster', managedOrganization: 'tenant', host: 'tenant.test', startupScript: 'saved',
         clouds: ['tenant-cloud'], vertical: { enabled: true, min: { vCPU: 2, memoryGb: 4 },
             max: { vCPU: 8, memoryGb: 16 }, maxNodesPerTier: 2 } };
     const original = structuredClone(saved), requests = [], calls = [];
     const dispatch = async payload => { calls.push(payload); return { data: { id: 'i-first', server: { uuid: 'new-node' } } }; };
     const server = Object.assign(new EventEmitter(), {
-        id: 'node', organizationId: managed ? 'tenant' : 'platform', host: managed ? 'tenant.test' : 'platform.test', isPrimary: true,
+        id: 'node', config, organizationId: managed ? 'tenant' : 'platform', host: managed ? 'tenant.test' : 'platform.test', isPrimary: true,
         ...(managed && { manager: { organizationId: 'platform', send: dispatch } }),
         workflow: { execute: dispatch }, api: { send() { assert.fail('Creation uses workflow dispatch'); } },
         db: { async execute(request) {
             requests.push(request);
             if (request.array === 'servers') return { object: [] };
             if (request.array === 'organizations') return { object: [{ _id: 'tenant', location }] };
-            if (request.array === 'apis') return { object: request.filter.query.type === 'dns'
-                ? [{ _id: 'bunny-api', name: 'Bunny', provider: 'bunny' }]
-                : [{ _id: request.filter.query._id?.$in[0] || 'tenant-cloud', name: 'aws', provider: 'aws' }] };
+            if (request.array === 'apis') return { object: [
+                { _id: request.filter.query.$or?.[0]?._id || 'tenant-cloud', name: 'aws', provider: 'aws' }
+            ] };
             assert.equal(request.array, 'clusters');
             assert.equal(request.filter.query.managedOrganization, 'tenant');
             return readError ? { error: ['unavailable'] } : { object: missing ? [] : [saved] };
@@ -51,11 +54,10 @@ test('organizationPeers generates the first deployment from organization coordin
     assert.equal(calls.length, 1);
     assert.equal(calls[0].execute, 'workflow.createOrganizationServer');
     assert.deepEqual(calls[0].createOrganizationServer, { ...original, deployment: {
-        cloud: 'tenant-cloud', region: 'near-pop', type: 'small', vCPU: 2, memoryGb: 4,
-        dns: [{ id: 'pop', apiId: 'bunny-api', provider: 'bunny', latitude: 0, longitude: 10, distanceKm: 1112 }],
-        location: { latitude: 0, longitude: 11 }
+        cloud: 'tenant-cloud', region: 'near-demand', type: 'small', vCPU: 2, memoryGb: 4,
+        location: { latitude: 0, longitude: 1 }
     } });
-    assert.equal(requests.find(item => item.array === 'organizations').filter.query._id, 'tenant');
+    assert.equal(requests.find(item => item.array === 'organizations').filter.query.uuid, 'tenant');
     assert.ok(scopes.some(scope => scope.cluster === 'tenant-cluster' && scope.organizationId === 'platform'));
     assert.deepEqual(saved, original);
     assert.deepEqual(errors, []);

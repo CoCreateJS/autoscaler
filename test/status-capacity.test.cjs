@@ -102,29 +102,6 @@ test('final-node capacity still permits zero only when the configured minimum is
     assert.equal(capacityContext(1).checkScaleInCapacity(result, 'candidate', new Date().toISOString()).ok, false);
 });
 
-test('scale-out placement excludes non-running primaries from an explicit caller snapshot', async () => {
-    let existingNodes;
-    const profile = { provider: 'aws', region: 'region-1', instances: [{ name: 'small', vCPU: 2, memoryGb: 2, default: true }] };
-    const context = vm.createContext({
-        server: { cluster_id: 'cluster-1' }, allowedApis: [{ _id: 'aws-api', name: 'aws', provider: 'aws' }],
-        autoscaleConfig: {}, isAutoscalingEnabled: () => true, getValueFromObject,
-        loadCloudProviders: () => [profile],
-        getDensityTarget: (_, options) => {
-            existingNodes = plain(options.existingNodes);
-            return { targetCentroid: { latitude: 0, longitude: 0 } };
-        },
-        determineDeployment: async () => ({}),
-        console: { log() {} }
-    });
-    vm.runInContext(extract('determineScaleOutTarget'), context);
-    await context.determineScaleOutTarget([], [
-        { primary: { status: 'running' }, deployment: { location: { continent: 'NA' } } },
-        { primary: { status: 'terminating' }, deployment: { location: { continent: 'EU' } } },
-        { primary: { status: 'stopped' }, deployment: { location: { continent: 'AS' } } }
-    ]);
-    assert.deepEqual(existingNodes, [{ continent: 'NA' }]);
-});
-
 test('a non-running local primary does not coordinate a new scaling decision', async () => {
     let actions = 0;
     const context = vm.createContext({
