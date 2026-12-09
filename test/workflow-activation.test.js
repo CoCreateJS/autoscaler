@@ -23,7 +23,7 @@ async function setup(t, { managed = false, missing = false, readError = false, l
         query: scopedQuery({ organizationId: 'platform' }),
         init: runtime => ({ query: scopedQuery(runtime) })
     };
-    const saved = { _id: 'tenant-cluster', managedOrganization: 'tenant', host: 'tenant.test', startupScript: 'saved',
+    const saved = { uuid: 'tenant-cluster-uuid', _id: 'tenant-cluster', managedOrganization: 'tenant', host: 'tenant.test', startupScript: 'saved',
         clouds: ['tenant-cloud'], vertical: { enabled: true, min: { vCPU: 2, memoryGb: 4 },
             max: { vCPU: 8, memoryGb: 16 }, maxNodesPerTier: 2 } };
     const original = structuredClone(saved), requests = [], calls = [];
@@ -68,12 +68,12 @@ for (const managed of [false, true]) {
         const { autoscaler, saved, original, calls } = await setup(t, { managed });
         await Promise.all([
             autoscaler.scaleOut(saved, [], { latitude: 0, longitude: 0 }),
-            autoscaler.scaleOut({ ...saved, _id: 'second-cluster', clouds: ['other-cloud'],
+            autoscaler.scaleOut({ ...saved, uuid: 'second-cluster-uuid', _id: 'second-cluster', clouds: ['other-cloud'],
                 vertical: { enabled: false } }, [], { latitude: 0, longitude: 30 })
         ]);
         assert.equal(calls[0].createOrganizationServer.deployment.cloud, 'tenant-cloud');
         assert.equal(calls[1].createOrganizationServer.deployment.cloud, 'other-cloud');
-        assert.equal(calls[1].createOrganizationServer._id, 'second-cluster');
+        assert.equal(calls[1].createOrganizationServer.uuid, 'second-cluster-uuid');
         assert.notEqual(calls[0], calls[1]);
         assert.deepEqual(saved, original);
     });
@@ -87,7 +87,8 @@ test('nonempty peers and the local organization do not launch a first node', asy
     assert.deepEqual(calls, []);
 });
 for (const options of [{ missing: true }, { readError: true }, { location: null },
-    { location: { latitude: 91, longitude: 0 } }, { location: { latitude: 0, longitude: '0' } }]) {
+    { location: { latitude: 91, longitude: 0 } }, { location: { latitude: 0, longitude: 181 } },
+    { location: { latitude: 0, longitude: '0' } }]) {
     test(`unavailable cluster or invalid location does not dispatch: ${JSON.stringify(options)}`, async t => {
         const { server, calls } = await setup(t, options);
         await server.listeners('organizationPeers')[0]({ organizationId: 'tenant', peers: [] });

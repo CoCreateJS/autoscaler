@@ -120,7 +120,8 @@ export function calculateHaversineDistance(latitude1, longitude1, latitude2, lon
  * @returns {Object|null} Recommended provider region metadata, distance in KM, and instances array
  */
 export function findNearestCloudRegion(targetLatitude, targetLongitude, options = {}) {
-    if (typeof targetLatitude !== 'number' || typeof targetLongitude !== 'number') {
+    if (!Number.isFinite(targetLatitude) || Math.abs(targetLatitude) > 90 ||
+        !Number.isFinite(targetLongitude) || Math.abs(targetLongitude) > 180) {
         return null;
     }
 

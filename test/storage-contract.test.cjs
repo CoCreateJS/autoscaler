@@ -9,7 +9,7 @@ function extract(name) {
 }
 
 test('scale-out forwards the saved cluster storage and startup script to its workflow without fetching credentials or reserving inventory', async () => {
-    const clusterConfig = { _id: 'cluster', storage: 'storage-id', startupScript: 'already rendered', clouds: ['cloud-api'] };
+    const clusterConfig = { uuid: 'cluster', storage: 'storage-id', startupScript: 'already rendered', clouds: ['cloud-api'] };
     const original = structuredClone(clusterConfig), requests = [];
     const context = vm.createContext({ clusterConfig,
         config: { get() { assert.fail('Dispatch does not read node credentials'); } },

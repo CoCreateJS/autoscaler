@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import config from '@cocreate/config';
 import { queryData, serverQuery } from '@cocreate/utils';
 import { EventEmitter } from 'node:events';
 import { deleteServer, collectTerminatingServers } from '../src/cleanup.js';
@@ -17,6 +16,7 @@ function setup(managed = false) {
         ['other', { uuid: 'other', cluster_id: 'other-cluster', primary: { status: 'terminating' } }]
     ]);
     const server = {
+        config: { get: () => undefined, query: async () => undefined, init() { return this; } },
         mesh: new EventEmitter(),
         id: 'running', cluster_id: 'cluster', organizationId: 'tenant', host: 'tenant.test', on() {},
         db: { execute: async request => {
@@ -54,7 +54,7 @@ test('managed local deletion also asks Manager to delete its copy; duplicate del
     assert.equal(calls.length, 2);
     assert.ok(calls.every(call => call.execute === 'db.object.delete'));
     assert.deepEqual(mirrors, Array(2).fill({
-        execute: 'db.object.delete', array: 'servers', object: [{ uuid: 'terminating' }],
+        execute: 'db.object.delete', array: 'servers', filter: { query: { uuid: 'terminating' }, limit: 1 },
         organizationId: 'tenant', host: 'tenant.test'
     }));
 });
@@ -104,8 +104,6 @@ test('an actual tenant deletion failure keeps the platform copy available', asyn
 
 test('AutoScaler init schedules the first sweep at ten minutes and repeats, even with scaling disabled', async t => {
     t.mock.timers.enable({ apis: ['setInterval'] });
-    t.mock.method(config, 'get', async () => undefined);
-    t.mock.method(config, 'query', async () => undefined);
     const { server, calls, records } = setup();
     const autoscaler = await init(server);
     const sweeps = () => calls.filter(call => call.filter?.query['primary.status'] === 'terminating');
