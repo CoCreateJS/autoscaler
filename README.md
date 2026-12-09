@@ -141,11 +141,8 @@ another city within the current state or province. The group must meet
 `geoScale.minimumClients` (default 1) and `geoScale.sheddingThreshold` (percent of
 active clients, default 20).
 
-By default the query uses `serverId` and `active: true`, and reads geography from
-`clientInfo`. Set `geoScale.serverField`, `geoScale.activeField`, and
-`geoScale.locationField` to match the deployed client schema. An empty
-`locationField` reads geography directly from the record. Client geography
-uses `countryCode`, `region`, `city`, `latitude`, and `longitude`.
+The query uses the current `serverId` and `active: true`. It reads
+`countryCode`, `region`, `city`, `latitude`, and `longitude` from `clientInfo`.
 The current server needs matching geographic metadata to evaluate each level.
 
 Placement excludes the current provider type, including other API connections

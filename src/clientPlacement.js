@@ -13,16 +13,12 @@ function coordinates(location) {
 export async function selectClientLocation(server, currentLocation, policy = {}) {
     const {
         minimumClients = 1,
-        sheddingThreshold = 20,
-        serverField = 'serverId',
-        activeField = 'active',
-        locationField = 'clientInfo'
+        sheddingThreshold = 20
     } = policy;
     if (!Number.isSafeInteger(minimumClients) || minimumClients < 1 ||
         !Number.isFinite(sheddingThreshold) || sheddingThreshold < 0 || sheddingThreshold > 100) {
         throw new Error('Invalid geographic placement quota.');
     }
-    const locationPath = locationField ? locationField.split('.') : [];
     const country = key(currentLocation.countryCode);
     const region = key(currentLocation.region);
     const city = key(currentLocation.city);
@@ -36,7 +32,7 @@ export async function selectClientLocation(server, currentLocation, policy = {})
             organizationId: server.organizationId,
             host: server.host,
             filter: {
-                query: { [serverField]: server.id, [activeField]: true },
+                query: { serverId: server.id, active: true },
                 sort: [{ key: 'uuid', direction: 'asc' }],
                 limit: pageSize,
                 index
@@ -50,7 +46,7 @@ export async function selectClientLocation(server, currentLocation, policy = {})
             const id = record.clientId ?? record.uuid ?? record._id;
             if (id == null || seen.has(String(id))) continue;
             seen.add(String(id));
-            const location = locationPath.reduce((value, field) => value?.[field], record);
+            const location = record.clientInfo;
             const clientCountry = key(location?.countryCode);
             const clientRegion = key(location?.region);
             const clientCity = key(location?.city);
