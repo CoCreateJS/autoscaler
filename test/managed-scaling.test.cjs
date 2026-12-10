@@ -12,11 +12,18 @@ function extract(name) {
 }
 async function setup(t, { managed = true, reject = false, networkFailures = 0, networkCode = 'ECONNRESET', networkName = 'Error', response = { data: { id: 'vm-2' } } } = {}) {
     const calls = [], order = [], inventoryWrites = [];
-    const candidate = { uuid: 'server-1', cluster_id: 'cluster-1', deployment: { cloud: 'cloud-id', dns: [], id: 'vm-1', region: 'region-1' } };
+    const candidate = { uuid: 'server-1', clusterId: 'cluster-1', deployment: { cloud: 'cloud-id', dns: [], id: 'vm-1', region: 'region-1' } };
     const server = {
-        isPrimary: true, id: 'server-1', organizationId: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1',
+        isPrimary: true, id: 'server-1', organizationId: 'tenant', host: 'tenant.test', clusterId: 'cluster-1',
         db: { execute: async request => { order.push(request.execute); inventoryWrites.push(plain(request.object)); return { object: [request.object] }; } },
-        state: { shutdown: payload => { order.push('shutdown'); calls.push({ shutdown: plain(payload) }); } },
+        state: {
+            execute: async payload => {
+                assert.equal(payload.execute, 'state.shutdown');
+                order.push('shutdown');
+                calls.push({ shutdown: plain(payload) });
+            },
+            shutdown: payload => { order.push('shutdown'); calls.push({ shutdown: plain(payload) }); }
+        },
         workflow: { execute: async request => {
             assert.equal(managed, false);
             return dispatch(request);
@@ -110,7 +117,7 @@ test('scale-out rejects malformed or failed workflow responses', async t => {
 
 test('AutoScaler writes removal status to primary.status without replacing the primary object', async () => {
     const writes = [];
-    const server = { organizationId: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1', db: { execute: async request => {
+    const server = { organizationId: 'tenant', host: 'tenant.test', clusterId: 'cluster-1', db: { execute: async request => {
         writes.push(plain(request));
         return { object: [request.object] };
     } } };
@@ -126,7 +133,7 @@ test('AutoScaler writes removal status to primary.status without replacing the p
 
 test('cluster snapshots include draining and terminating primaries for removal coordination', async () => {
     const reads = [];
-    const server = { id: 'server-1', cluster_id: 'cluster-1', organizationId: 'tenant', host: 'tenant.test', db: {
+    const server = { id: 'server-1', clusterId: 'cluster-1', organizationId: 'tenant', host: 'tenant.test', db: {
         execute: async request => { reads.push(plain(request)); return { object: [] }; }
     } };
     const start = source.indexOf('async function getClusterDetails(');
@@ -135,7 +142,7 @@ test('cluster snapshots include draining and terminating primaries for removal c
     vm.runInContext(source.slice(start, end), context);
     await context.getClusterDetails();
     assert.deepEqual(reads[0].filter.query, {
-        'primary.status': { $in: ['running', 'draining', 'terminating'] }, cluster_id: 'cluster-1'
+        'primary.status': { $in: ['running', 'draining', 'terminating'] }, clusterId: 'cluster-1'
     });
 });
 
@@ -146,7 +153,9 @@ for (const managed of [true, false]) {
         assert.equal(calls.filter(call => !call.shutdown).length, 2);
         assert.ok(order.indexOf('terminating') < order.indexOf('send'));
         assert.deepEqual(order.slice(-2), ['send', 'shutdown']);
-        assert.deepEqual(calls.at(-1).shutdown, { server: 'server-1', primary: true, organizationId: 'tenant' });
+        assert.deepEqual(calls.at(-1).shutdown, {
+            execute: 'state.shutdown', server: 'server-1', primary: true, organizationId: 'tenant'
+        });
     });
     test(`exhausted termination retries mark failed then shutdown (managed=${managed})`, async t => {
         const { context, calls, order } = await setup(t, { managed, networkFailures: 2 });
@@ -172,7 +181,7 @@ test('cancelled capacity observation restores service without terminating or shu
 
 test('terminal primary status is mirrored before shutdown can proceed', async () => {
     const order = [];
-    const server = { organizationId: 'tenant', host: 'tenant.test', cluster_id: 'cluster-1', db: { execute: async request => {
+    const server = { organizationId: 'tenant', host: 'tenant.test', clusterId: 'cluster-1', db: { execute: async request => {
         order.push(['local', plain(request)]);
         return { object: [request.object] };
     } }, manager: { organizationId: 'parent', send: async request => order.push(['manager', plain(request)]) } };
@@ -182,7 +191,7 @@ test('terminal primary status is mirrored before shutdown can proceed', async ()
     vm.runInContext(source.slice(start, end), context);
     await context.setPrimaryStatus('target-server', 'failed');
     assert.deepEqual(order.map(item => item[0]), ['local', 'manager']);
-    assert.deepEqual(order[1][1], { ...order[0][1], object: { ...order[0][1].object, cluster_id: server.cluster_id } });
+    assert.deepEqual(order[1][1], { ...order[0][1], object: { ...order[0][1].object, clusterId: server.clusterId } });
     assert.equal(order[1][1].object['primary.status'], 'failed');
 });
 test('failure to commit terminating prevents the provider request and shutdown', async t => {
@@ -220,7 +229,7 @@ test('idle selection targets the current node while ordinary scale-in retains th
     ];
     let reads = 0;
     const context = vm.createContext({
-        serverIdentity, server: { id: 'local-node', cluster_id: 'cluster' },
+        serverIdentity, server: { id: 'local-node', clusterId: 'cluster' },
         autoscaleConfig: { scaleIn: { minClusterSize: 0, decommissionStrategy: 'oldest' } },
         organizationIdle: true,
         isAutoscalingEnabled: () => true,

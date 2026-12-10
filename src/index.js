@@ -64,15 +64,15 @@ export async function loadAutoscaleConfig() {
             host: server.host,
             filter: { query: serverQuery(server.id), limit: 1 }
         });
-        server.cluster_id = response?.object?.[0]?.cluster_id || server.cluster_id;
+        server.clusterId = response?.object?.[0]?.clusterId || server.clusterId;
     }
-    if (server.cluster_id) {
+    if (server.clusterId) {
         const response = await server.db.execute({
             execute: 'db.object.read',
             array: 'clusters',
             organizationId: server.organizationId,
             host: server.host,
-            filter: { query: documentSelector(server.cluster_id), limit: 1 }
+            filter: { query: documentSelector(server.clusterId), limit: 1 }
         });
         const clusterRecord = response?.object?.[0];
         if (clusterRecord) {
@@ -93,7 +93,7 @@ export async function resolveClusterConfig(targetCluster) {
     const clusterCloudIds = targetCluster?.clouds ?? targetCluster?.providers;
     const sysConfig = await server.config.get('autoscaler');
     const configServer = targetCluster?._id
-        ? Object.assign(Object.create(server), { cluster_id: targetCluster._id })
+        ? Object.assign(Object.create(server), { clusterId: targetCluster._id })
         : server;
     const config = configServer === server ? server.config : server.config.init(configServer);
 
@@ -144,7 +144,7 @@ async function getClusterDetails(query = {}, currentSample) {
             query: {
                 'primary.status': { $in: ['running', 'draining', 'terminating'] },
                 ...query,
-                cluster_id: server.cluster_id
+                clusterId: server.clusterId
             }
         },
         organizationId: server.organizationId,
@@ -158,7 +158,7 @@ async function getClusterDetails(query = {}, currentSample) {
     const pendingResponse = await server.db.execute({
         execute: 'db.object.read',
         array: 'servers',
-        filter: { query: { cluster_id: server.cluster_id, 'primary.status': 'provisioning' }, limit: 0 },
+        filter: { query: { clusterId: server.clusterId, 'primary.status': 'provisioning' }, limit: 0 },
         organizationId: server.organizationId,
         host: server.host
     });
@@ -353,7 +353,7 @@ function selectInstanceType(instances = [], targetTier) {
 /** Choose a new location for scale-out using active clients on this node. */
 export async function determineScaleOutTarget(_input, activeServers) {
     if (!isAutoscalingEnabled()) throw new Error("Autoscaling is disabled.");
-    if (!server.cluster_id) throw new Error("Autoscaling requires a cluster ID.");
+    if (!server.clusterId) throw new Error("Autoscaling requires a cluster ID.");
     const currentServers = activeServers ?? (await getClusterDetails()).servers;
     const current = currentServers.find(item => String(serverIdentity(item)) === String(server.id)) ?? server;
     const deployment = current.deployment ?? server.deployment ?? {};
@@ -505,7 +505,7 @@ export async function determineScaleInTarget(options) {
     if (!isAutoscalingEnabled()) {
         return { canScaleIn: false, reason: 'Autoscaling is disabled.', candidateServer: null };
     }
-    if (!server.cluster_id) {
+    if (!server.clusterId) {
         return { canScaleIn: false, reason: 'Autoscaling requires a cluster ID.', candidateServer: null };
     }
 
@@ -653,7 +653,7 @@ async function setPrimaryStatus(serverId, status) {
         throw new Error(`Unable to mark server as ${status}.`);
     }
     if (server.manager?.organizationId) {
-        try { await server.manager.send({ ...payload, object: { ...payload.object, cluster_id: server.cluster_id } }); }
+        try { await server.manager.send({ ...payload, object: { ...payload.object, clusterId: server.clusterId } }); }
         catch (error) {
             console.error('[@cocreate/autoscaler] Unable to mirror server status to its manager:', {
                 serverId: serverId, status, error_code: error?.cause?.code || error?.code || error?.name
@@ -663,11 +663,9 @@ async function setPrimaryStatus(serverId, status) {
 }
 
 async function sendDrain(serverId, value) {
-    if (String(serverId) === String(server.id) && server.isWorker) {
-        await server.state.drain(value);
-    } else {
-        await server.send({ execute: 'drain', server: serverId, broadcast: true, primary: false, value });
-    }
+    await server.state.execute({
+        execute: 'state.drain', server: serverId, broadcast: true, primary: false, value
+    });
 }
 
 /**
@@ -683,7 +681,7 @@ async function sendDrain(serverId, value) {
  */
 export async function scaleIn(targetServer, options) {
     if (!isAutoscalingEnabled()) throw new Error('Autoscaling is disabled.');
-    if (!server.cluster_id) throw new Error('Autoscaling requires a cluster ID.');
+    if (!server.clusterId) throw new Error('Autoscaling requires a cluster ID.');
     let candidateServer = targetServer;
 
     if (candidateServer) {
@@ -704,7 +702,7 @@ export async function scaleIn(targetServer, options) {
         console.log("[@cocreate/autoscaler] [SCALE-IN] Aborted: No valid scale-in candidate server found.");
         return null;
     }
-    if (String(candidateServer.cluster_id) !== String(server.cluster_id)) {
+    if (String(candidateServer.clusterId) !== String(server.clusterId)) {
         throw new Error('The server is outside the current cluster.');
     }
 
@@ -766,7 +764,7 @@ export async function scaleIn(targetServer, options) {
         if (!observed?.ok) throw new Error(observed?.reason || 'Scale-in capacity check failed.');
     } catch (error) {
         console.error('[@cocreate/autoscaler] Scale-in failed; platform notification pending:', {
-            serverId: serverIdentity(candidateServer), cluster_id: server.cluster_id,
+            serverId: serverIdentity(candidateServer), clusterId: server.clusterId,
             error_code: error?.cause?.code || error?.code || error?.name
         });
         if (draining) {
@@ -814,13 +812,16 @@ export async function scaleIn(targetServer, options) {
         terminationError = error;
         // TODO: Notify the platform about failed termination, including exhausted network retries.
         console.error('[@cocreate/autoscaler] Termination failed; platform notification pending:', {
-            serverId: serverIdentity(candidateServer), cluster_id: server.cluster_id,
+            serverId: serverIdentity(candidateServer), clusterId: server.clusterId,
             error_code: error?.cause?.code || error?.code || error?.name
         });
     }
 
     if (terminationError) await setPrimaryStatus(serverIdentity(candidateServer), 'failed');
-    server.state.shutdown({ server: serverIdentity(candidateServer), primary: true, organizationId: server.organizationId });
+    await server.state.execute({
+        execute: 'state.shutdown', server: serverIdentity(candidateServer), primary: true,
+        organizationId: server.organizationId
+    });
     if (terminationError) throw terminationError;
     return response;
 }
@@ -868,7 +869,7 @@ async function onOrganizationDisconnected(message) {
 }
 
 async function onTelemetry(message) {
-    if (!isAutoscalingEnabled() || !server.cluster_id) return;
+    if (!isAutoscalingEnabled() || !server.clusterId) return;
     const sample = message?.data;
     if (!sample || String(sample.serverId) !== String(server.id)) return;
 

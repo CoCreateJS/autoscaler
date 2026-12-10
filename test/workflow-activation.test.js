@@ -11,7 +11,7 @@ async function setup(t, { managed = false, missing = false, readError = false, l
     const instances = [{ name: 'small', vCPU: 2, memoryGb: 4, default: true }];
     const scopes = [];
     const scopedQuery = runtime => async type => {
-        const scope = { type, cluster: runtime.cluster_id, organizationId: runtime.organizationId };
+        const scope = { type, cluster: runtime.clusterId, organizationId: runtime.organizationId };
         scopes.push(scope);
         if (scope.type === 'clouds') return { aws: { instances, regions: [
             { region: 'near-demand', lat: 0, lng: 1 }, { region: 'near-pop', lat: 0, lng: 11 }

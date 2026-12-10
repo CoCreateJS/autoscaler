@@ -9,16 +9,16 @@ import { init } from '../src/index.js';
 function setup(managed = false) {
     const calls = [];
     const records = new Map([
-        ['terminating', { uuid: 'terminating', cluster_id: 'cluster', primary: { status: 'terminating' } }],
-        ['failed', { uuid: 'failed', cluster_id: 'cluster', primary: { status: 'failed' } }],
-        ['running', { uuid: 'running', cluster_id: 'cluster', primary: { status: 'running' } }],
-        ['provisioning', { uuid: 'provisioning', cluster_id: 'cluster', primary: { status: 'provisioning' } }],
-        ['other', { uuid: 'other', cluster_id: 'other-cluster', primary: { status: 'terminating' } }]
+        ['terminating', { uuid: 'terminating', clusterId: 'cluster', primary: { status: 'terminating' } }],
+        ['failed', { uuid: 'failed', clusterId: 'cluster', primary: { status: 'failed' } }],
+        ['running', { uuid: 'running', clusterId: 'cluster', primary: { status: 'running' } }],
+        ['provisioning', { uuid: 'provisioning', clusterId: 'cluster', primary: { status: 'provisioning' } }],
+        ['other', { uuid: 'other', clusterId: 'other-cluster', primary: { status: 'terminating' } }]
     ]);
     const server = {
         config: { get: () => undefined, query: async () => undefined, init() { return this; } },
         mesh: new EventEmitter(),
-        id: 'running', cluster_id: 'cluster', organizationId: 'tenant', host: 'tenant.test', on() {},
+        id: 'running', clusterId: 'cluster', organizationId: 'tenant', host: 'tenant.test', on() {},
         db: { execute: async request => {
             calls.push(request);
             if (request.array === 'clusters') return { object: [{ _id: 'cluster', clouds: [] }] };
@@ -43,7 +43,7 @@ test('sweep deletes only its own terminating inventory and does not reread each 
     await collectTerminatingServers(server);
     assert.deepEqual([...records.keys()], ['failed', 'running', 'provisioning', 'other']);
     assert.deepEqual(calls.map(call => call.execute), ['db.object.read', 'db.object.delete']);
-    assert.deepEqual(calls[0].filter.query, { cluster_id: 'cluster', 'primary.status': 'terminating' });
+    assert.deepEqual(calls[0].filter.query, { clusterId: 'cluster', 'primary.status': 'terminating' });
     assert.equal(calls[1].organizationId, 'tenant');
 });
 

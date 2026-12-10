@@ -27,10 +27,10 @@ export async function deleteServer(server, serverId, {
 
 /** Collect only this cluster's committed retirements; failed records remain for investigation. */
 export async function collectTerminatingServers(server) {
-    if (!server.cluster_id) throw new Error('Server inventory cleanup requires a cluster ID.');
+    if (!server.clusterId) throw new Error('Server inventory cleanup requires a cluster ID.');
     const response = await server.db.execute({
         execute: 'db.object.read', array: 'servers',
-        filter: { query: { cluster_id: server.cluster_id, 'primary.status': 'terminating' }, limit: 0 },
+        filter: { query: { clusterId: server.clusterId, 'primary.status': 'terminating' }, limit: 0 },
         organizationId: server.organizationId, host: server.host
     });
     if (failed(response) || !Array.isArray(response.object)) {
@@ -40,7 +40,7 @@ export async function collectTerminatingServers(server) {
         try { await deleteServer(server, serverIdentity(record)); }
         catch (error) {
             console.error('[@cocreate/autoscaler] Server inventory cleanup failed:', {
-                serverId: serverIdentity(record), cluster_id: server.cluster_id, error: error.message
+                serverId: serverIdentity(record), clusterId: server.clusterId, error: error.message
             });
         }
     }

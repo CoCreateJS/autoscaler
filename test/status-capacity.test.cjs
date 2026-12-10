@@ -15,11 +15,11 @@ function extract(name, next = '\n/**') {
 async function snapshot(currentSample) {
     const statuses = ['running', 'running', 'draining', 'terminating', 'stopped', 'failed', 'terminated', 'provisioning'];
     const records = statuses.map((status, i) => ({
-        uuid: `node-${i}`, cluster_id: 'cluster-1', primary: { status },
+        uuid: `node-${i}`, clusterId: 'cluster-1', primary: { status },
         worker1: { status: 'stopped', isDraining: true, isCordoned: true },
         deployment: { vCPU: i < 2 ? 2 : 1000, memoryGb: i < 2 ? 8 : 1000 }
     }));
-    records.push({ uuid: 'other-cluster', cluster_id: 'other', primary: { status: 'running' } });
+    records.push({ uuid: 'other-cluster', clusterId: 'other', primary: { status: 'running' } });
     const now = new Date().toISOString();
     const samples = records.map(record => ({
         serverId: record.uuid, workerId: 1, timestamp: now,
@@ -27,13 +27,13 @@ async function snapshot(currentSample) {
         memory: { avg: record.uuid === 'node-0' ? 30 : record.uuid === 'node-1' ? 50 : 99 }
     }));
     const reads = [];
-    const server = { id: 'node-0', cluster_id: 'cluster-1', organizationId: 'tenant', host: 'tenant.test', db: {
+    const server = { id: 'node-0', clusterId: 'cluster-1', organizationId: 'tenant', host: 'tenant.test', db: {
         execute: async request => {
             reads.push(plain(request));
             const query = request.filter.query;
             if (request.array === 'servers') {
                 const status = query['primary.status'];
-                return { object: records.filter(record => record.cluster_id === query.cluster_id &&
+                return { object: records.filter(record => record.clusterId === query.clusterId &&
                     (typeof status === 'string' ? record.primary.status === status : status.$in.includes(record.primary.status))) };
             }
             return { object: samples.filter(sample => query.serverId.$in.includes(sample.serverId) && sample.timestamp >= query.timestamp.$gte) };
@@ -106,7 +106,7 @@ test('final-node capacity still permits zero only when the configured minimum is
 test('a non-running local primary does not coordinate a new scaling decision', async () => {
     let actions = 0;
     const context = vm.createContext({
-        server: { id: 'stopped-local', cluster_id: 'cluster-1' }, isAutoscalingEnabled: () => true, getValueFromObject, memoryAverage,
+        server: { id: 'stopped-local', clusterId: 'cluster-1' }, isAutoscalingEnabled: () => true, getValueFromObject, memoryAverage,
         autoscaleConfig: { scaleOut: { cpuThreshold: 80, memoryThreshold: 80, consecutiveFlushes: 1, maxClusterSize: 0 },
             scaleIn: { cpuThreshold: 10, memoryThreshold: 10, consecutiveFlushes: 1, minClusterSize: 0 } },
         organizationIdle: false,
