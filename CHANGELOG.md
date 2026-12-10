@@ -1,3 +1,12 @@
+## [3.0.1](https://github.com/CoCreateJS/autoscaler/compare/v3.0.0...v3.0.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* align DNS placement contracts ([9dc2532](https://github.com/CoCreateJS/autoscaler/commit/9dc2532ec6d24f1a3e59f9a435ceadb9eb34dc65))
+* **placement:** reject invalid coordinates and update autoscaler tests ([70acf56](https://github.com/CoCreateJS/autoscaler/commit/70acf56fe794529d17660eb13c93318d8fb4bb7d))
+* update dependencies and release automation ([08df161](https://github.com/CoCreateJS/autoscaler/commit/08df161197216a86a7be68ee4ded4dd25964511d))
+
 # [3.0.0](https://github.com/CoCreateJS/autoscaler/compare/v2.1.2...v3.0.0) (2026-12-04)
 
 

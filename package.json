@@ -1,6 +1,6 @@
 {
   "name": "@cocreate/autoscaler",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Telemetry-driven, cloud-agnostic infrastructure orchestration for distributed applications. Automates horizontal and vertical autoscaling, multi-cloud provisioning, load balancing and graceful CoCreate server lifecycle operations.",
   "keywords": [
     "cocreatejs",
