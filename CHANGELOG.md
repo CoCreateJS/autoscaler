@@ -1,3 +1,10 @@
+## [3.0.2](https://github.com/CoCreateJS/autoscaler/compare/v3.0.1...v3.0.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* update CoCreate dependency ranges ([f51d11a](https://github.com/CoCreateJS/autoscaler/commit/f51d11a94f7a39d378f017e91984bcd003c4c15a))
+
 ## [3.0.1](https://github.com/CoCreateJS/autoscaler/compare/v3.0.0...v3.0.1) (2026-12-10)
 
 
