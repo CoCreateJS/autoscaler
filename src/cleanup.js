@@ -1,4 +1,3 @@
-import { serverIdentity, serverQuery } from '@cocreate/utils';
 
 const failed = result => !result || result.success === false ||
     (Array.isArray(result.error) ? result.error.length : result.error);
@@ -9,7 +8,7 @@ export async function deleteServer(server, serverId, {
     notifyManager = true
 } = {}) {
     const payload = {
-        execute: 'db.object.delete', array: 'servers', filter: { query: serverQuery(serverId), limit: 1 },
+        execute: 'db.object.delete', array: 'servers', filter: { query: { uuid: serverId }, limit: 1 },
         organizationId: server.organizationId, host: server.host
     };
     let result;
@@ -37,10 +36,10 @@ export async function collectTerminatingServers(server) {
         throw new Error('Unable to read terminating server inventory.');
     }
     for (const record of response.object) {
-        try { await deleteServer(server, serverIdentity(record)); }
+        try { await deleteServer(server, record?.uuid); }
         catch (error) {
             console.error('[@cocreate/autoscaler] Server inventory cleanup failed:', {
-                serverId: serverIdentity(record), clusterId: server.clusterId, error: error.message
+                serverId: record?.uuid, clusterId: server.clusterId, error: error.message
             });
         }
     }

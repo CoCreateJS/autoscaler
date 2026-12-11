@@ -3,7 +3,6 @@ const test = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../src/index.js'), 'utf8');
-const serverIdentity = record => record?.uuid;
 const plain = value => JSON.parse(JSON.stringify(value));
 const getValueFromObject = (object, path) => path.split('.').reduce((value, key) => value?.[key], object);
 const memoryAverage = sample => sample?.memory?.avg ?? sample?.memory?.avg_used_pct;
@@ -39,7 +38,7 @@ async function snapshot(currentSample) {
             return { object: samples.filter(sample => query.serverId.$in.includes(sample.serverId) && sample.timestamp >= query.timestamp.$gte) };
         }
     } };
-    const context = vm.createContext({ server, memoryAverage, serverIdentity });
+    const context = vm.createContext({ server, memoryAverage });
     vm.runInContext(extract('getClusterDetails'), context);
     return { snapshot: await context.getClusterDetails({}, currentSample), reads };
 }
@@ -72,7 +71,7 @@ test('a fresh local sample from a terminating primary cannot reenter capacity ca
 function capacityContext(minimum) {
     const context = vm.createContext({
         autoscaleConfig: { scaleIn: { minClusterSize: minimum }, scaleOut: { cpuThreshold: 90, memoryThreshold: 90 } },
-        getValueFromObject, serverIdentity
+        getValueFromObject
     });
     vm.runInContext(source.slice(source.indexOf('function checkScaleInCapacity('), source.indexOf('\nasync function setPrimaryStatus(')), context);
     return context;

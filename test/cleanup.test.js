@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { queryData, serverQuery } from '@cocreate/utils';
+import { queryData } from '@cocreate/utils';
 import { EventEmitter } from 'node:events';
 import { deleteServer, collectTerminatingServers } from '../src/cleanup.js';
 import { init } from '../src/index.js';
@@ -76,7 +76,7 @@ test('local CRUD scope resolution does not leak into the forwarded deletion enve
     };
     await deleteServer(server, 'server-id');
     assert.deepEqual(forwarded, {
-        execute: 'db.object.delete', array: 'servers', filter: { query: serverQuery('server-id'), limit: 1 },
+        execute: 'db.object.delete', array: 'servers', filter: { query: { uuid: 'server-id' }, limit: 1 },
         organizationId: 'tenant', host: 'tenant.test'
     });
 });

@@ -3,8 +3,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../src/index.js'), 'utf8');
-const serverIdentity = record => record?.uuid;
-const serverQuery = uuid => ({ uuid });
 const plain = value => JSON.parse(JSON.stringify(value));
 function extract(name) {
     const start = source.indexOf(`export async function ${name}(`);
@@ -38,7 +36,7 @@ async function setup(t, { managed = true, reject = false, networkFailures = 0, n
     }
     if (managed) server.manager = { organizationId: 'parent', send: dispatch };
     const context = vm.createContext({
-        server, serverIdentity, clusterConfig: { uuid: 'cluster-1', clouds: ['cloud-id'], startupScript: 'prepared-script' }, organizationIdle: true,
+        server, clusterConfig: { uuid: 'cluster-1', clouds: ['cloud-id'], startupScript: 'prepared-script' }, organizationIdle: true,
         isAutoscalingEnabled: () => true,
         autoscaleConfig: {
             name: 'cluster', storage: 'storage-id', startupScript: 'prepared-script', binaryUrl: 'https://example.test/runtime',
@@ -123,7 +121,7 @@ test('AutoScaler writes removal status to primary.status without replacing the p
     } } };
     const start = source.indexOf('async function setPrimaryStatus(');
     const end = source.indexOf('\nasync function sendDrain(', start);
-    const context = vm.createContext({ server, serverQuery });
+    const context = vm.createContext({ server });
     vm.runInContext(source.slice(start, end), context);
     await context.setPrimaryStatus('server-1', 'terminating');
     assert.deepEqual(writes, [{ execute: 'db.object.update', array: 'servers', filter: { query: { uuid: 'server-1' }, limit: 1 }, object: {
@@ -138,7 +136,7 @@ test('cluster snapshots include draining and terminating primaries for removal c
     } };
     const start = source.indexOf('async function getClusterDetails(');
     const end = source.indexOf('\n/**', start);
-    const context = vm.createContext({ server, serverQuery });
+    const context = vm.createContext({ server });
     vm.runInContext(source.slice(start, end), context);
     await context.getClusterDetails();
     assert.deepEqual(reads[0].filter.query, {
@@ -187,7 +185,7 @@ test('terminal primary status is mirrored before shutdown can proceed', async ()
     } }, manager: { organizationId: 'parent', send: async request => order.push(['manager', plain(request)]) } };
     const start = source.indexOf('async function setPrimaryStatus(');
     const end = source.indexOf('\nasync function sendDrain(', start);
-    const context = vm.createContext({ server, serverQuery, console });
+    const context = vm.createContext({ server, console });
     vm.runInContext(source.slice(start, end), context);
     await context.setPrimaryStatus('target-server', 'failed');
     assert.deepEqual(order.map(item => item[0]), ['local', 'manager']);
@@ -229,7 +227,7 @@ test('idle selection targets the current node while ordinary scale-in retains th
     ];
     let reads = 0;
     const context = vm.createContext({
-        serverIdentity, server: { id: 'local-node', clusterId: 'cluster' },
+        server: { id: 'local-node', clusterId: 'cluster' },
         autoscaleConfig: { scaleIn: { minClusterSize: 0, decommissionStrategy: 'oldest' } },
         organizationIdle: true,
         isAutoscalingEnabled: () => true,
