@@ -43,7 +43,7 @@ export async function selectClientLocation(server, currentLocation, policy = {})
             throw new Error('Unable to read active clients for scale-out placement.');
         }
         for (const record of response.object) {
-            const id = record.clientId ?? record.uuid ?? record._id;
+            const id = record.clientId ?? record.uuid;
             if (id == null || seen.has(String(id))) continue;
             seen.add(String(id));
             const location = record.clientInfo;
