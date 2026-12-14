@@ -92,8 +92,8 @@ export async function resolveClusterConfig(targetCluster) {
     if (targetCluster) dotNotationToObject(structuredClone(targetCluster), resolved);
     const clusterCloudIds = targetCluster?.clouds ?? targetCluster?.providers;
     const sysConfig = await server.config.get('autoscaler');
-    const configServer = targetCluster?._id
-        ? Object.assign(Object.create(server), { clusterId: targetCluster._id })
+    const configServer = targetCluster?.uuid
+        ? Object.assign(Object.create(server), { clusterId: targetCluster.uuid })
         : server;
     const config = configServer === server ? server.config : server.config.init(configServer);
 
@@ -358,7 +358,7 @@ export async function determineScaleOutTarget(_input, activeServers) {
     const current = currentServers.find(item => String(item?.uuid) === String(server.id)) ?? server;
     const deployment = current.deployment ?? server.deployment ?? {};
     const apiId = deployment.cloud ?? current.cloud ?? deployment.api_id ?? current.api_id;
-    const provider = allowedApis.find(api => apiId != null && [api._id, api.uuid].some(id => String(id) === String(apiId)))?.provider ??
+    const provider = allowedApis.find(api => apiId != null && api.uuid === apiId)?.provider ??
         deployment.providerType ?? current.providerType ?? deployment.provider ?? current.provider;
     if (!provider) throw new Error('Scale-out requires the current cloud provider for redundancy.');
     const catalogLocation = loadCloudProviders(autoscaleConfig).find(item =>
@@ -389,7 +389,7 @@ export async function determineDeployment(coordinates, activeServers = [], confi
     if (!eligibleApis.length) throw new Error('No alternate cloud provider is enabled for scale-out.');
     const cloudProviders = eligibleApis.flatMap(api =>
         regions.filter(region => region.provider === api.provider).map(region => ({
-            ...region, provider: api.name, providerType: api.provider, apiId: api._id
+            ...region, provider: api.name, providerType: api.provider, apiId: api.uuid
         }))
     );
     const currentServers = activeServers.filter(item => item.primary.status === 'running');
@@ -709,7 +709,7 @@ export async function scaleIn(targetServer, options) {
 
     const apiId = candidateServer.deployment?.cloud || candidateServer.cloud ||
         candidateServer.api_id || candidateServer.deployment?.api_id;
-    const api = allowedApis.find(item => item.uuid === apiId || item._id === apiId);
+    const api = allowedApis.find(item => item.uuid === apiId);
     if (!api) throw new Error('The server cloud API is not allowed by the cluster clouds.');
     const provider = api.name;
     const deploymentId = candidateServer.deployment?.id;
