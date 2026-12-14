@@ -19,7 +19,7 @@
 import cluster from 'node:cluster';
 import { deleteServer, collectTerminatingServers, startServerCleanup } from './cleanup.js';
 export { deleteServer } from './cleanup.js';
-import { getValueFromObject, dotNotationToObject, documentSelector } from '@cocreate/utils';
+import { getValueFromObject, dotNotationToObject } from '@cocreate/utils';
 import { findNearestCloudRegion, loadCloudProviders } from './geoScaling.js';
 import { selectClientLocation } from './clientPlacement.js';
 
@@ -72,7 +72,7 @@ export async function loadAutoscaleConfig() {
             array: 'clusters',
             organizationId: server.organizationId,
             host: server.host,
-            filter: { query: documentSelector(server.clusterId), limit: 1 }
+            filter: { query: { uuid: server.clusterId }, limit: 1 }
         });
         const clusterRecord = response?.object?.[0];
         if (clusterRecord) {
@@ -116,7 +116,7 @@ export async function resolveClusterConfig(targetCluster) {
         const response = await server.db.execute({
             execute: 'db.object.read', array: 'apis',
             organizationId: server.organizationId, host: server.host,
-            filter: { query: { type, enabled: true, ...(ids.length && { $or: ids.map(documentSelector) }) }, limit: 0 }
+            filter: { query: { type, enabled: true, ...(ids.length && { $or: ids.map(uuid => ({ uuid })) }) }, limit: 0 }
         });
         if (!response || response.success === false ||
             (Array.isArray(response.error) ? response.error.length : response.error) || !Array.isArray(response.object)) {
