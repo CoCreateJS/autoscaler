@@ -3,6 +3,9 @@ import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { init } from '../src/index.js';
 
+const tenantCloudUuid = '01a24cb43a69766a8db8ab56e894d2be';
+const otherCloudUuid = '01a24cb43a697fa7b445998034d5f84d';
+
 async function setup(t, { managed = false, missing = false, readError = false, location = { latitude: 0, longitude: 0 } } = {}) {
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     t.mock.method(console, 'log', () => {});
@@ -23,8 +26,8 @@ async function setup(t, { managed = false, missing = false, readError = false, l
         query: scopedQuery({ organizationId: 'platform' }),
         init: runtime => ({ query: scopedQuery(runtime) })
     };
-    const saved = { uuid: 'tenant-cluster-uuid', _id: 'tenant-cluster', managedOrganization: 'tenant', host: 'tenant.test', startupScript: 'saved',
-        clouds: ['tenant-cloud'], vertical: { enabled: true, min: { vCPU: 2, memoryGb: 4 },
+    const saved = { uuid: 'tenant-cluster-uuid', managedOrganization: 'tenant', host: 'tenant.test', startupScript: 'saved',
+        clouds: [tenantCloudUuid], vertical: { enabled: true, min: { vCPU: 2, memoryGb: 4 },
             max: { vCPU: 8, memoryGb: 16 }, maxNodesPerTier: 2 } };
     const original = structuredClone(saved), requests = [], calls = [];
     const dispatch = async payload => { calls.push(payload); return { data: { id: 'i-first', server: { uuid: 'new-node' } } }; };
@@ -35,9 +38,9 @@ async function setup(t, { managed = false, missing = false, readError = false, l
         db: { async execute(request) {
             requests.push(request);
             if (request.array === 'servers') return { object: [] };
-            if (request.array === 'organizations') return { object: [{ _id: 'tenant', location }] };
+            if (request.array === 'organizations') return { object: [{ uuid: 'tenant', location }] };
             if (request.array === 'apis') return { object: [
-                { _id: request.filter.query.$or?.[0]?._id || 'tenant-cloud', name: 'aws', provider: 'aws' }
+                { uuid: request.filter.query.$or?.[0]?.uuid || tenantCloudUuid, name: 'aws', provider: 'aws' }
             ] };
             assert.equal(request.array, 'clusters');
             assert.equal(request.filter.query.managedOrganization, 'tenant');
@@ -54,11 +57,11 @@ test('organizationPeers generates the first deployment from organization coordin
     assert.equal(calls.length, 1);
     assert.equal(calls[0].execute, 'workflow.createOrganizationServer');
     assert.deepEqual(calls[0].createOrganizationServer, { ...original, deployment: {
-        cloud: 'tenant-cloud', region: 'near-demand', type: 'small', vCPU: 2, memoryGb: 4,
+        cloud: tenantCloudUuid, region: 'near-demand', type: 'small', vCPU: 2, memoryGb: 4,
         location: { latitude: 0, longitude: 1 }
     } });
     assert.equal(requests.find(item => item.array === 'organizations').filter.query.uuid, 'tenant');
-    assert.ok(scopes.some(scope => scope.cluster === 'tenant-cluster' && scope.organizationId === 'platform'));
+    assert.ok(scopes.some(scope => scope.cluster === 'tenant-cluster-uuid' && scope.organizationId === 'platform'));
     assert.deepEqual(saved, original);
     assert.deepEqual(errors, []);
 });
@@ -68,11 +71,11 @@ for (const managed of [false, true]) {
         const { autoscaler, saved, original, calls } = await setup(t, { managed });
         await Promise.all([
             autoscaler.scaleOut(saved, [], { latitude: 0, longitude: 0 }),
-            autoscaler.scaleOut({ ...saved, uuid: 'second-cluster-uuid', _id: 'second-cluster', clouds: ['other-cloud'],
+            autoscaler.scaleOut({ ...saved, uuid: 'second-cluster-uuid', clouds: [otherCloudUuid],
                 vertical: { enabled: false } }, [], { latitude: 0, longitude: 30 })
         ]);
-        assert.equal(calls[0].createOrganizationServer.deployment.cloud, 'tenant-cloud');
-        assert.equal(calls[1].createOrganizationServer.deployment.cloud, 'other-cloud');
+        assert.equal(calls[0].createOrganizationServer.deployment.cloud, tenantCloudUuid);
+        assert.equal(calls[1].createOrganizationServer.deployment.cloud, otherCloudUuid);
         assert.equal(calls[1].createOrganizationServer.uuid, 'second-cluster-uuid');
         assert.notEqual(calls[0], calls[1]);
         assert.deepEqual(saved, original);

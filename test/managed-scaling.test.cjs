@@ -48,7 +48,7 @@ async function setup(t, { managed = true, reject = false, networkFailures = 0, n
         uuid: () => 'suffix', ObjectId: () => ({ toString: () => 'server-2' }),
         determineScaleOutTarget: async () => ({ provider: 'parent-cloud', providerType: 'aws', region: 'region-1', type: 'small', dns: [], apiId: 'cloud-id' }),
         determineScaleInTarget: async () => ({ candidateServer: candidate }),
-        allowedApis: [{ _id: 'cloud-id', name: 'parent-cloud', provider: 'aws' }],
+        allowedApis: [{ uuid: 'cloud-id', name: 'parent-cloud', provider: 'aws' }],
         getClusterDetails: async () => ({ totalCount: 1, servers: [candidate], removingServers: [] }),
         checkScaleInCapacity: () => { order.push('capacity'); return { ok: true }; },
         setPrimaryStatus: async (id, status) => order.push(status),
