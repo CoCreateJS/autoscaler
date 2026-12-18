@@ -6,7 +6,6 @@ module.exports = {
         {
             "array": "files",
             "object": {
-                "_id": "60145dc49f64ba1680b86693",
                 "name": "index.html",
                 "path": "/docs/autoscaler",
                 "pathname": "/docs/autoscaler/index.html",
